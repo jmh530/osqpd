@@ -173,6 +173,49 @@ private void checkCertificates() @safe
         untouched[0] == 42, "Invalid dual infeasibility certificate");
 }
 
+// Repeatedly replace a live owner, including both implicit destruction and
+// explicit cleanup. Keep the checks active in optimized builds.
+private bool stressOwnership() @safe nothrow @nogc
+{
+    import std.algorithm.mutation : move;
+    Index[3] offsets = [0, 1, 2];
+    Index[2] rows = [0, 1];
+    double[2] diag = [2, 4], ones = 1, lower = 0, q = [-1, -8], x, y;
+    auto p = Problem(CscView.fromColumns(2, offsets[], rows[], diag[]), q[],
+        CscView.fromColumns(2, offsets[], rows[], ones[]), lower[], ones[]);
+    Settings settings;
+    settings.verbose = false;
+    settings.epsAbs = settings.epsRel = 1e-8;
+    Solver active;
+    foreach (i; 0 .. 2_000)
+    {
+        Solver next;
+        if (!next.trySetup(p, settings).ok) return false;
+        move(next, active);
+        if (next.isOpen || !active.isOpen) return false;
+        foreach (step; 0 .. 8)
+        {
+            const changed = step % 2 != 0;
+            q[0] = changed ? -3 : -1;
+            q[1] = changed ? -2 : -8;
+            if (!active.tryUpdateCost(q[]).ok) return false;
+            SolveInfo info;
+            if (!active.trySolveInto(x[], y[], info).ok ||
+                info.status != SolveStatus.solved) return false;
+            if (!(abs(x[0] - (changed ? 1 : .5)) < 1e-6 &&
+                  abs(x[1] - (changed ? .5 : 1)) < 1e-6 &&
+                  abs(y[0] - (changed ? 1 : 0)) < 1e-6 &&
+                  abs(y[1] - (changed ? 0 : 4)) < 1e-6)) return false;
+        }
+        if (i % 3 == 0)
+        {
+            active.close();
+            active.close();
+        }
+    }
+    return true; // last owner is still live here
+}
+
 void main() @safe
 {
     auto random = Random(530);
@@ -182,4 +225,6 @@ void main() @safe
     checkConditioning();
     checkCertificates();
     writeln("99 known optima, conditioning and certificate checks passed");
+    enforce(stressOwnership(), "Failed to move, reuse or close a workspace");
+    writeln("2,000 workspace lifetimes and 16,000 buffer solves passed");
 }
