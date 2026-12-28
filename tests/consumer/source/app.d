@@ -1,0 +1,65 @@
+module app;
+
+import osqpd;
+import osqpd.raw : OSQPInt, OSQP_SOLVED;
+import std.algorithm.mutation : move;
+import std.exception : assertThrown;
+import std.math : abs;
+
+static assert(is(Index == OSQPInt));
+static assert(SolveStatus.solved == cast(Index) OSQP_SOLVED);
+
+// The workspace must survive the return of every borrowed array.
+private Solver makeSolver() @safe
+{
+    Index[3] pp = [0, 1, 3], pi = [0, 0, 1], ap = [0, 2, 4];
+    Index[4] ai = [0, 1, 0, 2];
+    double[3] px = [4, 1, 2], l = [1, 0, 0], u = [1, .7, .7];
+    double[4] ax = 1;
+    double[2] q = 1;
+    auto problem = Problem(CscView(2, 2, pp[], pi[], px[]), q[],
+        CscView(3, 2, ap[], ai[], ax[]), l[], u[]);
+    Settings settings;
+    settings.verbose = false;
+    settings.epsAbs = settings.epsRel = 1e-8;
+    return Solver(problem, settings);
+}
+
+private void batch(ref Solver solver) @safe nothrow @nogc
+{
+    double[2] q = [0, 1], x;
+    double[3] y;
+    SolveInfo info;
+    auto status = solver.tryUpdateCost(q[]);
+    assert(status.ok);
+    q[] = 9;
+    status = solver.trySolveInto(x[], y[], info);
+    assert(status.ok && info.status == SolveStatus.solved);
+    assert(abs(info.objective - 1.5) < 1e-6);
+    assert(abs(x[0] - .5) < 1e-6 && abs(x[1] - .5) < 1e-6);
+}
+
+void main() @safe
+{
+    SolveResult first, last;
+    {
+        auto a = makeSolver();
+        static assert(!__traits(compiles, { auto copy = a; }));
+        auto b = makeSolver();
+        move(a, b);
+        assert(!a.isOpen && b.isOpen);
+        first = b.solve();
+        batch(b);
+        assertThrown!OsqpException(b.updateCost([1]));
+        b.warmStart(first.x, first.y);
+        b.updateBounds([1, .6, .6], [1, .7, .7]);
+        last = b.solve();
+        b.close();
+        b.close();
+        assertThrown!OsqpException(b.solve());
+    }
+    assert(first.status == SolveStatus.solved && abs(first.objective - 1.88) < 1e-6);
+    assert(abs(first.x[0] - .3) < 1e-6 && abs(first.x[1] - .7) < 1e-6);
+    assert(last.status == SolveStatus.primalInfeasible);
+    assert(last.primalCertificate.length == 3 && abs(last.primalCertificate[0]) > .9);
+}

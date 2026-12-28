@@ -1,0 +1,8 @@
+{
+    "name": "osqpd-consumer",
+    "dependencies": {
+        "osqpd": {
+            "path": "../.."
+        }
+    }
+}
