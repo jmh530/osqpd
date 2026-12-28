@@ -2,3 +2,4 @@
 module osqpd;
 
 public import osqpd.matrix;
+public import osqpd.solver;
