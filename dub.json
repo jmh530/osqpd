@@ -5,6 +5,7 @@
     "license": "MIT",
     "targetType": "library",
     "importPaths": ["source", "$OSQP_INCLUDE_DIR"],
+    "stringImportPaths": ["$OSQP_INCLUDE_DIR"],
     "libs-posix": ["osqp"],
     "sourceFiles-windows": ["$OSQP_LIB_DIR/osqp.lib"]
 }

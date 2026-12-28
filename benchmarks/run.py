@@ -52,7 +52,7 @@ def build(tmp, dc, count):
     flags = ["-O", "-inline"] if dc == "dmd" else ["-O3"]
     if count:
         flags.append(("-version=" if dc == "dmd" else "-d-version=") + "CountNative")
-    run(dc, *flags, "-release", "-I" + include, "-I" + str(HERE),
+    run(dc, *flags, "-release", "-I" + include, "-J" + include, "-I" + str(HERE),
         "-I" + str(ROOT / "source"), HERE / "solver.d",
         *sorted((ROOT / "source/osqpd").glob("*.d")), lib, "-of=" + str(driver))
     return native, driver

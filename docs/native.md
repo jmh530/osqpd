@@ -18,8 +18,9 @@ C adapter or copied OSQP declarations are required.
 Run [tests/run.py](../tests/run.py) with a matched header and library installation.
 The independent [C program](../tests/abi/probe.c) and
 [D application](../tests/abi/source/app.d) report primitive and structure
-sizes and alignments, selected offsets, constants, the linked version and the
-solution of the same quadratic program. The test compares their complete output.
+sizes and alignments, selected offsets, constants, profiling support,
+the linked version and the solution of the same quadratic program.
+The test compares their complete output.
 The D program also checks the expected numerical solution within tolerance.
 
 Observed byte sizes on x86-64 Windows and Linux with native alignment were as follows.
@@ -47,6 +48,13 @@ Local checks used DMD 2.114.0, LDC 1.43.0 and the two index configurations
 on Windows x64 and Ubuntu 22.04 under WSL. The standard OSQP header imported
 directly with both compilers. Other compiler releases, 32-bit processes,
 macOS, GPU backends and custom memory or printing hooks remain unverified.
+
+Neither compiler exposes the empty `OSQP_ENABLE_PROFILING` macro through
+ImportC. `Settings.supportsTimeLimit` reads the standard CMake-generated
+`#define OSQP_ENABLE_PROFILING` line at compile time. The C probe checks
+the macro independently. DUB supplies the header directory for both imports.
+For direct compiler invocations pass both `-I` and `-J` with the same
+OSQP header directory. Rebuild after any configuration change.
 
 The compiler sees imported functions as potentially throwing and GC-allocating.
 For example, this intentionally fails on both tested compilers.

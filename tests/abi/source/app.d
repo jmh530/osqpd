@@ -1,6 +1,7 @@
 module app;
 
 import osqpd.raw;
+import osqpd.solver : Settings;
 import core.stdc.stdio : printf;
 import std.stdio : writeln;
 import std.string : fromStringz;
@@ -12,6 +13,7 @@ void main()
     static assert(is(OSQPInt == int) || is(OSQPInt == long));
     writeln("OSQPInt ", OSQPInt.sizeof, " ", OSQPInt.alignof);
     writeln("OSQPFloat ", OSQPFloat.sizeof, " ", OSQPFloat.alignof);
+    writeln("profiling ", cast(int) Settings.supportsTimeLimit);
     import std.meta : AliasSeq;
     static foreach (T; AliasSeq!(OSQPCscMatrix, OSQPSettings, OSQPInfo, OSQPSolution, OSQPSolver))
         writeln(T.stringof, " ", T.sizeof, " ", T.alignof);

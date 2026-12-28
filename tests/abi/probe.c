@@ -10,6 +10,11 @@
 int main(void) {
     LAYOUT(OSQPInt);
     LAYOUT(OSQPFloat);
+#ifdef OSQP_ENABLE_PROFILING
+    puts("profiling 1");
+#else
+    puts("profiling 0");
+#endif
     LAYOUT(OSQPCscMatrix);
     LAYOUT(OSQPSettings);
     LAYOUT(OSQPInfo);

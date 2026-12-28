@@ -21,6 +21,15 @@ private template native(alias fn)
 /// Common controls, initialized to the installed header defaults.
 struct Settings
 {
+    /// Whether the installed OSQP 1.0.0 build can enforce a time limit.
+    enum bool supportsTimeLimit = () {
+        // ImportC omits valueless macros. Check the generated CMake directive.
+        import std.string : splitLines, strip;
+        foreach (line; import("osqp_configure.h").splitLines)
+            if (line.strip == "#define OSQP_ENABLE_PROFILING") return true;
+        return false;
+    }();
+
     bool verbose = c.OSQP_VERBOSE != 0;
     bool polishing = c.OSQP_POLISHING != 0;
     bool warmStarting = c.OSQP_WARM_STARTING != 0;
@@ -28,6 +37,7 @@ struct Settings
     Index maxIterations = c.OSQP_MAX_ITER;
     double epsAbs = c.OSQP_EPS_ABS;
     double epsRel = c.OSQP_EPS_REL;
+    /// Seconds. Only the native default is accepted without profiling.
     double timeLimit = c.OSQP_TIME_LIMIT;
 
     private ApiStatus validate() const @safe pure nothrow @nogc
@@ -39,6 +49,9 @@ struct Settings
             return ApiStatus("Tolerances must be finite, nonnegative and not both zero");
         if (!isFinite(timeLimit) || timeLimit <= 0)
             return ApiStatus("Time limit must be positive and finite");
+        static if (!supportsTimeLimit)
+            if (timeLimit != c.OSQP_TIME_LIMIT)
+                return ApiStatus("A time limit requires OSQP_ENABLE_PROFILING");
         return ApiStatus.init;
     }
 
@@ -100,6 +113,7 @@ struct SolveInfo
 {
     SolveStatus status;
     PolishStatus polishing;
+    /// Native count. A time limit can stop on the first step and report zero.
     Index iterations;
     /// Native objective, or NaN for nonconvex termination.
     double objective;
@@ -586,6 +600,34 @@ struct Solver
     assert(!s.tryUpdateMatrices([1], [1]).ok);
     assert(s.trySetup(p, accurate()).ok);
     assert(abs(s.solve().x[0] - 1) < 1e-6);
+}
+
+@safe unittest
+{
+    import std.exception : assertThrown;
+    auto p = Problem.unconstrained(CscView.diagonal([1]), [-1]);
+    auto settings = accurate();
+    Solver solver;
+    settings.timeLimit = 0;
+    assert(!solver.trySetup(p, settings).ok);
+    settings.timeLimit = double.nan;
+    assert(!solver.trySetup(p, settings).ok);
+    settings.timeLimit = 1e-15;
+    static if (Settings.supportsTimeLimit)
+    {
+        assert(solver.trySetup(p, settings).ok);
+        auto result = solver.solve();
+        assert(result.status == SolveStatus.timeLimit && result.hasIterate);
+        assert(result.x.length == 1 && solver.isOpen);
+    }
+    else
+    {
+        auto status = solver.trySetup(p, settings);
+        assert(!status.ok && status.nativeCode == 0 && !solver.isOpen);
+        assertThrown!OsqpException(solve(p, settings));
+        assert(solver.trySetup(p, accurate()).ok);
+        assert(solver.solve().status == SolveStatus.solved);
+    }
 }
 
 @safe unittest

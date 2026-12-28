@@ -175,7 +175,9 @@ For another local DUB package, add a path dependency to its `dub.json`.
   the process because OSQP changes the process-wide Ctrl+C handler.
 - `Settings` starts with OSQP defaults. Common overrides are `verbose`,
   `polishing`, `warmStarting`, `scaling`, `maxIterations`, `epsAbs`,
-  `epsRel` and `timeLimit` in seconds. Time limits require native profiling.
+  `epsRel` and `timeLimit` in seconds. Check `Settings.supportsTimeLimit`
+  before setting a limit. On builds without native profiling, setup rejects
+  any value other than the default.
 - `updateCost(q)` and `updateBounds(lower, upper)` replace full vectors.
   To change just the lower bounds, pass the current upper bounds again.
   `updateMatrices(pValues, aValues)` replaces both value arrays in their
@@ -204,8 +206,12 @@ and `polishing` directly or via `result.info`.
 
 A last iterate need not be feasible or optimal. `nonConvex` can also indicate
 diverging residuals in a badly scaled problem. Its objective is `double.nan`
-in both output modes. Infeasibility and limits are
-normal outcomes. Invalid arguments, closed handles and failed native calls
+in both output modes. Infeasibility and limits are normal outcomes. OSQP
+includes setup time in the first solve's time budget and update time in
+later solves. It can report zero iterations with a first iterate
+when the time limit expires immediately.
+
+Invalid arguments, closed handles and failed native calls
 raise `OsqpException`. Its `nativeCode` is zero for wrapper checks.
 
 The `try` forms return an `ApiStatus` with `ok`, `message`, `nativeCode` and

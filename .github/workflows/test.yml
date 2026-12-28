@@ -12,6 +12,16 @@ jobs:
         os: [ubuntu-24.04, windows-2022]
         compiler: [dmd-2.114.0, ldc-1.43.0]
         long: ["ON", "OFF"]
+        profiling: ["ON"]
+        include:
+          - os: ubuntu-24.04
+            compiler: dmd-2.114.0
+            long: "ON"
+            profiling: "OFF"
+          - os: ubuntu-24.04
+            compiler: ldc-1.43.0
+            long: "ON"
+            profiling: "OFF"
     runs-on: ${{ matrix.os }}
     env:
       TEST_COMPILER: ${{ startsWith(matrix.compiler, 'dmd') && 'dmd' || 'ldc2' }}
@@ -35,7 +45,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $generator = @()
           if ($IsWindows) { $generator = @('-G', 'Visual Studio 17 2022', '-A', 'x64') }
-          cmake -S $src -B $build @generator "-DCMAKE_INSTALL_PREFIX=$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release -DOSQP_BUILD_STATIC_LIB=OFF -DOSQP_BUILD_DEMO_EXE=OFF -DOSQP_USE_LONG=${{ matrix.long }}
+          cmake -S $src -B $build @generator "-DCMAKE_INSTALL_PREFIX=$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release -DOSQP_BUILD_STATIC_LIB=OFF -DOSQP_BUILD_DEMO_EXE=OFF -DOSQP_USE_LONG=${{ matrix.long }} -DOSQP_ENABLE_PROFILING=${{ matrix.profiling }}
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build $build --config Release --parallel 2
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
