@@ -49,6 +49,18 @@ assert(last.status == SolveStatus.primalInfeasible);
 writeln(last.primalCertificate);
 ```
 
+For a diagonal objective without constraints, the same settings work with
+two convenience constructors.
+
+```d
+auto diagonal = CscView.diagonal([2, 4]);
+auto freeProblem = Problem.unconstrained(diagonal, [-4, 4]);
+double[2] x;
+auto info = solveInto(freeProblem, x[], null, settings);
+if (info.status == SolveStatus.solved)
+    writeln(x); // [2, -1]
+```
+
 ## Install the native dependency
 
 Use a standard non-embedded build with the built-in CPU backend, double precision,
@@ -105,6 +117,7 @@ run either the individual DUB commands or the complete checks.
 
 ```sh
 dub test --compiler=ldc2 --skip-registry=all
+dub run --root=tests/numerical --compiler=ldc2 --skip-registry=all
 dub run --root=example --compiler=ldc2 --skip-registry=all
 dub run --root=example/buffers --compiler=ldc2 --skip-registry=all
 dub run --root=tests/consumer --compiler=ldc2 --skip-registry=all
@@ -115,11 +128,12 @@ python3 tests/run.py dmd
 python3 tests/run.py ldc2
 ```
 
-On Windows use `python` in an x64 developer shell. Python 3 is only
-needed for the test runner. It compares the C and D probes, runs unit tests
-and examples, and builds a fresh consumer outside the repository. Two negative
-tests intentionally trigger OSQP diagnostics about a nonconvex setup and
-a non-quasidefinite update. Check the test process exit status.
+On Windows use `python` in an x64 developer shell. The Python 3 runner
+compares the C and D probes and checks lifetime annotations with DIP1000.
+It runs the unit, numerical and ownership tests, executes both examples
+and builds a fresh consumer outside the repository. Two negative tests
+intentionally trigger OSQP diagnostics about a nonconvex setup and a
+non-quasidefinite update. Check the test process exit status.
 
 For another local DUB package, add a path dependency to its `dub.json`.
 
@@ -137,12 +151,17 @@ For another local DUB package, add a path dependency to its `dub.json`.
   Offsets start at zero, have length `cols + 1`, and end at the common
   length of indices and values. Within each column, zero-based row numbers
   must strictly increase. Empty columns have equal adjacent offsets.
+- `CscView.fromColumns(rows, offsets, indices, values)` infers the column
+  count from the offsets without allocating. `CscView.diagonal(values)`
+  borrows its values, including explicit zeros, and allocates one GC array
+  for both offsets and row indices.
 - `Problem(P, q, A, lower, upper)` requires a positive number of variables
   and a positive semidefinite P. The wrapper checks structure and finite
   coefficients. The caller is responsible for convexity.
 - Use `-infinity` and `infinity` from osqpd for missing bounds. IEEE
-  infinities and NaNs are rejected. For one unconstrained variable use
-  `CscView(0, 1, [0, 0], null, null)` with empty bounds.
+  infinities and NaNs are rejected. `Problem.unconstrained(P, q)` borrows P
+  and q and allocates one GC array of zero offsets. To supply the offsets
+  yourself, use a zero-row A with empty bounds.
 - Setup copies the problem into OSQP. The wrapper retains no input slices.
   Update and warm-start inputs may also be reused immediately after the call.
 - A local `Solver` owns one workspace and releases it on scope exit.
@@ -153,6 +172,7 @@ For another local DUB package, add a path dependency to its `dub.json`.
   `polishing`, `warmStarting`, `scaling`, `maxIterations`, `epsAbs`,
   `epsRel` and `timeLimit` in seconds. Time limits require native profiling.
 - `updateCost(q)` and `updateBounds(lower, upper)` replace full vectors.
+  To change just the lower bounds, pass the current upper bounds again.
   `updateMatrices(pValues, aValues)` replaces both value arrays in their
   original CSC order. Pattern changes require new setup. Validation failures
   leave the solver usable. A native update failure closes it because the
@@ -185,13 +205,19 @@ a throwing `check()` method. `trySolve(problem, result, settings)` and
 `solver.trySolve(result)` allocate owned vectors through the D GC.
 For [caller-provided buffers](example/buffers/source/app.d), pass disjoint
 slices of exactly n and m doubles to `solver.trySolveInto(x, y, info)`.
+Use `solver.variableCount` and `solver.constraintCount` for these lengths.
+Both counts are zero while the solver is closed.
 This path, setup, updates, starts and cleanup can all run in
 `@safe nothrow @nogc` D code. OSQP still uses its native allocator.
 The throwing counterpart `solver.solveInto(x, y)` returns `SolveInfo`.
+For a single solve, `solveInto(problem, x, y, settings)` and
+`trySolveInto(problem, x, y, info, settings)` create and release a native
+workspace within the call. Reuse a solver to amortize setup.
 
 The [native interface notes](docs/native.md) cover ImportC, ABI checks,
 allocation and the limitations of the supported backend. Use
 `import osqpd.raw;` for the [OSQP C API](https://osqp.org/docs/interfaces/C.html).
+The [benchmarks](benchmarks/README.md) compare timing and allocation with C.
 
 ## License
 
