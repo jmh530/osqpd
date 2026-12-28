@@ -1,0 +1,140 @@
+# Native interface and verification
+
+## Supported build
+
+The initial target is [OSQP v1.0.0](https://github.com/osqp/osqp/tree/v1.0.0)
+with the built-in CPU algebra, QDLDL, double precision, ordinary C alignment
+and a non-embedded workspace. The high-level setup checks `osqp_version()`
+before calling functions that write configuration-dependent structures.
+It rejects single precision and packed settings at compile time.
+The raw module simply re-exports the installed header.
+
+`import osqpd;` exposes the D API. Only `import osqpd.raw;` exposes the
+C names. The library has no third-party D dependencies. No binding generator,
+C adapter or copied OSQP declarations are required.
+
+## ABI checks
+
+Run [tests/run.py](../tests/run.py) with a matched header and library installation.
+The independent [C program](../tests/abi/probe.c) and
+[D application](../tests/abi/source/app.d) report primitive and structure
+sizes and alignments, selected offsets, constants, the linked version and the
+solution of the same quadratic program. The test compares their complete output.
+The D program also checks the expected numerical solution within tolerance.
+
+Observed byte sizes on x86-64 Windows and Linux with native alignment were as follows.
+
+| OSQP_USE_LONG | OSQPInt | OSQPFloat | OSQPCscMatrix | OSQPSettings | OSQPInfo | OSQPSolution | OSQPSolver |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| OFF | 4 | 8 | 48 | 192 | 152 | 32 | 32 |
+| ON | 8 | 8 | 64 | 248 | 168 | 32 | 32 |
+
+These observations are test results. All wrapper types and constants come
+from ImportC. The C probes also depend on the installed headers, so they
+cannot safely diagnose an arbitrary mismatched library. Keep the generated
+configuration header with the library that built it. Verify the library
+search path before running either executable.
+
+## ImportC and linking
+
+Local checks used DMD 2.114.0, LDC 1.43.0 and the two index configurations
+on Windows x64 and Ubuntu 22.04 under WSL. The standard OSQP header imported
+directly with both compilers. Other compiler releases, 32-bit processes,
+macOS, GPU backends and custom memory or printing hooks remain unverified.
+
+The compiler sees imported functions as potentially throwing and GC-allocating.
+For example, this intentionally fails on both tested compilers.
+
+```d
+import osqpd.raw;
+void defaults() nothrow @nogc
+{
+    OSQPSettings s;
+    osqp_set_default_settings(&s);
+}
+```
+
+The private `native` template uses the imported function pointer type,
+linkage and attributes and adds `nothrow` and `@nogc`. Its uses are restricted
+to the reviewed C operations in [solver.d](../source/osqpd/solver.d).
+Raw calls remain system-level. The wrapper relies on standard native
+allocators and no callbacks into D. D's `@nogc` says nothing about C
+heap activity. Setup allocates native storage, and operations such as
+polishing may allocate more. Unexpected native allocation failures depend
+on OSQP returning control to the caller.
+
+On this Windows installation DMD `-g` with MSVC 14.35.32215 `link.exe`
+sometimes failed with exit code `-1073741819`. This also occurred when
+linking the following standalone file with `dmd -g minimal.d`, without an
+OSQP header or library. The exact trigger remains unresolved.
+
+```d
+module minimal;
+alias Index = long;
+void main() {}
+enum SolveStatus : Index
+{
+    unsolved, solved, solvedInaccurate,
+    primalInfeasible, primalInfeasibleInaccurate,
+    dualInfeasible, dualInfeasibleInaccurate,
+    maxIterations, timeLimit, nonConvex, interrupted
+}
+```
+
+LDC worked with debug symbols. On Windows the runner uses DMD's plain
+build for applications and explicit unittest and debug conditions without
+`-g` for the test binary. Assertions stay enabled. The DUB package does
+not force any flags or linker choice on consumers. To use the same DMD
+workaround in a fresh PowerShell session, run the following commands.
+
+```powershell
+dub run --root=example --compiler=dmd --build=plain
+$env:DFLAGS = "-unittest -debug"
+try { dub test --compiler=dmd } finally { Remove-Item Env:DFLAGS }
+```
+
+## Ownership and repeated solves
+
+The implementation follows the pinned [setup and update functions](https://github.com/osqp/osqp/blob/v1.0.0/src/osqp_api.c),
+[built-in matrix copy](https://github.com/osqp/osqp/blob/v1.0.0/algebra/builtin/matrix.c)
+and [solution storage](https://github.com/osqp/osqp/blob/v1.0.0/src/auxil.c).
+
+- Stack CSC descriptors reference the validated slices only during setup.
+  The C descriptor takes mutable pointers. OSQP copies both matrices,
+  all problem vectors and settings before scaling or solving. No borrowed
+  buffer is passed to a native deallocator.
+- Setup can publish a non-null handle before a failed factorization.
+  The owner cleans up that partial state and resets itself. Destruction
+  and explicit close use the same cleanup path.
+- Ordinary solves copy the applicable vectors from native solution storage
+  into D-owned arrays. The buffer API copies those vectors directly into
+  supplied storage. No borrowed solution view escapes the solver.
+- Data updates copy new inputs. A native refactorization can fail after
+  a matrix or bounds update has already taken effect. The owner closes
+  on native update failure. Wrapper rejection occurs before mutation.
+- Version 1.0.0 checks for an iteration limit only from the unsolved state.
+  A previous solve followed by a cold start can otherwise leave a stale
+  solved status. If the last status is still set, the wrapper issues a
+  vector update with all inputs null. This resets information without
+  changing problem data, iterates or the factorization. Polishing status
+  is exposed only when OSQP could have polished the current solution.
+- A nonzero solve return code is an API failure. In particular, a native
+  interrupt can exit before solution storage is refreshed. Returning an old
+  iterate on that path would be misleading. Native interruption support
+  installs process-wide handlers, so avoid concurrent solves with that
+  feature enabled.
+
+## Design precedents and licensing
+
+The local review used [nloptd](https://github.com/jmh530/nloptd) for
+direct imports, DUB linkage and external consumer coverage,
+[dfft](https://github.com/jmh530/dfft) for the throwing and caller-buffer
+interfaces, and [dstan](https://github.com/jmh530/dstan) for deterministic
+native ownership. [cmdstand](https://github.com/jmh530/cmdstand) and
+[dposterior](https://github.com/jmh530/dposterior) demonstrate how future
+Mir adapters can live outside the core package.
+
+The [MIT license](../LICENSE) covers the wrapper. OSQP and its separately
+built [QDLDL dependency](https://github.com/osqp/qdldl/blob/v0.1.8/LICENSE)
+use Apache 2.0. OSQP also contains [AMD under BSD-3-Clause](https://github.com/osqp/osqp/blob/v1.0.0/algebra/_common/lin_sys/qdldl/amd/LICENSE).
+Review those notices separately when distributing native binaries.
