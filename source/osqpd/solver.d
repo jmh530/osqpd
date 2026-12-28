@@ -153,6 +153,7 @@ struct Solver
     @disable this(this);
     private c.OSQPSolver* handle;
     private size_t n, m;
+    private size_t pCount, aCount;
 
     this(scope const Problem problem, Settings settings = Settings.init) @safe
     {
@@ -187,6 +188,8 @@ struct Solver
         }
         n = problem.q.length;
         m = problem.lower.length;
+        pCount = problem.P.values.length;
+        aCount = problem.A.values.length;
         return ApiStatus.init;
     }
 
@@ -216,6 +219,25 @@ struct Solver
         auto status = checkBounds(lower, upper, m);
         if (!status.ok || !m) return status;
         return updated(native!(c.osqp_update_data_vec)(handle, null, lower.ptr, upper.ptr));
+    }
+
+    /// Replace all P and A coefficients in their original CSC order.
+    /// The pattern stays fixed and P must remain positive semidefinite.
+    void updateMatrices(scope const(double)[] pValues, scope const(double)[] aValues) @safe
+    {
+        tryUpdateMatrices(pValues, aValues).check();
+    }
+
+    ApiStatus tryUpdateMatrices(scope const(double)[] pValues, scope const(double)[] aValues)
+        @trusted nothrow @nogc
+    {
+        if (!isOpen) return ApiStatus("Solver is closed");
+        if (pValues.length != pCount || aValues.length != aCount ||
+            !finite(pValues) || !finite(aValues))
+            return ApiStatus("Expected finite values for the original P and A patterns");
+        return updated(native!(c.osqp_update_data_mat)(handle,
+            pCount ? pValues.ptr : null, null, cast(Index) pCount,
+            aCount ? aValues.ptr : null, null, cast(Index) aCount));
     }
 
     // A failed native refactorization may have already modified the workspace.
@@ -337,7 +359,7 @@ struct Solver
     {
         if (handle) native!(c.osqp_cleanup)(handle);
         handle = null;
-        n = m = 0;
+        n = m = pCount = aCount = 0;
     }
 
     ~this() @safe nothrow @nogc { close(); }
@@ -479,6 +501,27 @@ struct Solver
     upper[0] = 3;
     assert(s.tryUpdateBounds(lower[], upper[]).ok);
     s.close();
+}
+
+@safe unittest
+{
+    import std.math : abs;
+    auto a = CscView(1, 1, [0, 1], [0], [1]);
+    auto p = Problem(a, [-2], a, [0], [1]);
+    auto s = Solver(p, accurate());
+    assert(!s.tryUpdateMatrices(null, [1]).ok);
+    assert(!s.tryUpdateMatrices([1], [1, 2]).ok);
+    assert(!s.tryUpdateMatrices([double.nan], [1]).ok);
+    assert(abs(s.solve().x[0] - 1) < 1e-6);
+    s.updateMatrices([4], [1]);
+    assert(abs(s.solve().x[0] - .5) < 1e-6);
+    s.updateMatrices([4], [4]);
+    assert(abs(s.solve().x[0] - .25) < 1e-6);
+    auto failed = s.tryUpdateMatrices([-10], [0]);
+    assert(!failed.ok && failed.nativeCode != 0 && !s.isOpen);
+    assert(!s.tryUpdateMatrices([1], [1]).ok);
+    assert(s.trySetup(p, accurate()).ok);
+    assert(abs(s.solve().x[0] - 1) < 1e-6);
 }
 
 version (unittest)
