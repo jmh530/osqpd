@@ -82,6 +82,7 @@ enum SolveStatus : Index
     maxIterations = c.OSQP_MAX_ITER_REACHED,
     timeLimit = c.OSQP_TIME_LIMIT_REACHED,
     nonConvex = c.OSQP_NON_CVX,
+    /// Native status. OSQP 1.0.0 returns an API error on interruption.
     interrupted = c.OSQP_SIGINT
 }
 
@@ -306,7 +307,8 @@ struct Solver
         return ApiStatus.init;
     }
 
-    private ApiStatus run(out SolveInfo info) @trusted nothrow @nogc
+    private ApiStatus run(alias solveNative = c.osqp_solve)(out SolveInfo info)
+        @trusted nothrow @nogc
     {
         if (!isOpen) return ApiStatus("Solver is closed");
         // OSQP 1.0 only reports an iteration limit from OSQP_UNSOLVED.
@@ -317,8 +319,14 @@ struct Solver
             auto reset = updated(native!(c.osqp_update_data_vec)(handle, null, null, null));
             if (!reset.ok) return reset;
         }
-        auto code = native!(c.osqp_solve)(handle);
-        if (code != 0) return ApiStatus("OSQP solve failed", code);
+        const code = native!solveNative(handle);
+        if (code != 0)
+        {
+            // Adaptive rho can fail while rewriting the factorization.
+            // OSQP 1.0 returns the same error code for an interrupt.
+            close();
+            return ApiStatus("OSQP solve failed and the workspace was closed", code);
+        }
         const data = handle.info;
         info.status = cast(SolveStatus) data.status_val;
         // OSQP 1.0 does not clear a previous polish status when skipping polish.
@@ -331,7 +339,7 @@ struct Solver
         return ApiStatus.init;
     }
 
-    /// Solve and copy just the applicable native arrays into independent storage.
+    /// Solve into independent storage. A native solve error closes the workspace.
     SolveResult solve() @safe
     {
         SolveResult result;
@@ -339,6 +347,7 @@ struct Solver
         return result;
     }
 
+    /// On API failure result is empty. Check result.status on success.
     ApiStatus trySolve(out SolveResult result) @trusted nothrow
     {
         auto status = run(result.info);
@@ -365,6 +374,7 @@ struct Solver
         return info;
     }
 
+    /// On API failure leave both buffers untouched and reset info.
     ApiStatus trySolveInto(scope double[] x, scope double[] y, out SolveInfo info)
         @trusted nothrow @nogc
     {
@@ -396,6 +406,24 @@ struct Solver
     }
 
     ~this() scope @safe nothrow @nogc { close(); }
+}
+
+@safe unittest
+{
+    // Simulate osqp_solve exiting before it refreshes an earlier solution.
+    static Index failedSolve(c.OSQPSolver*) @safe nothrow @nogc { return 1; }
+    auto p = exampleProblem();
+    auto solver = Solver(p, accurate());
+    auto info = solver.solve().info;
+    assert(info.status == SolveStatus.solved);
+    auto failure = solver.run!failedSolve(info);
+    assert(!failure.ok && failure.nativeCode == 1 && !solver.isOpen);
+    assert(info.status == SolveStatus.unsolved);
+    assert(!solver.variableCount && !solver.constraintCount);
+    SolveResult result;
+    assert(!solver.trySolve(result).ok);
+    assert(solver.trySetup(p, accurate()).ok);
+    assert(solver.solve().status == SolveStatus.solved);
 }
 
 @safe unittest

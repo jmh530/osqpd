@@ -170,7 +170,9 @@ For another local DUB package, add a path dependency to its `dub.json`.
 - A local `Solver` owns one workspace and releases it on scope exit.
   Transfer ownership with `std.algorithm.mutation.move`. Calling `close()`
   repeatedly is safe. A default-constructed or closed solver accepts
-  `trySetup(problem, settings)`. Serialize access to a solver.
+  `trySetup(problem, settings)`. Serialize access to each solver. With native
+  interrupt handling enabled, serialize solves across **all** instances in
+  the process because OSQP changes the process-wide Ctrl+C handler.
 - `Settings` starts with OSQP defaults. Common overrides are `verbose`,
   `polishing`, `warmStarting`, `scaling`, `maxIterations`, `epsAbs`,
   `epsRel` and `timeLimit` in seconds. Time limits require native profiling.
@@ -178,8 +180,9 @@ For another local DUB package, add a path dependency to its `dub.json`.
   To change just the lower bounds, pass the current upper bounds again.
   `updateMatrices(pValues, aValues)` replaces both value arrays in their
   original CSC order. Pattern changes require new setup. Validation failures
-  leave the solver usable. A native update failure closes it because the
-  factorization may already have changed.
+  leave the solver usable. A native update or solve error closes it because
+  the factorization may already have changed. This includes interruption,
+  which OSQP 1.0.0 reports as a failed API call. Set up again to resume.
 - Warm starting is enabled by default. Use `warmStart(x)`, `warmStart(null, y)`
   or `warmStart(x, y)` to supply iterates. `coldStart()` zeros the iterates
   and preserves the warm-start setting.

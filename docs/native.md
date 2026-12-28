@@ -121,11 +121,14 @@ and [solution storage](https://github.com/osqp/osqp/blob/v1.0.0/src/auxil.c).
   vector update with all inputs null. This resets information without
   changing problem data, iterates or the factorization. Polishing status
   is exposed only when OSQP could have polished the current solution.
-- A nonzero solve return code is an API failure. In particular, a native
-  interrupt can exit before solution storage is refreshed. Returning an old
-  iterate on that path would be misleading. Native interruption support
-  installs process-wide handlers, so avoid concurrent solves with that
-  feature enabled.
+- A nonzero solve return code closes the owner. Adaptive rho updates can
+  fail midway through refactorization. OSQP 1.0.0 returns the same code
+  for an interrupt, which can exit before refreshing solution storage.
+  The wrapper reports an API error in both cases and exposes no stale vectors.
+  `SolveStatus.interrupted` mirrors the native enum. An interrupt in this
+  version reaches the error path before the wrapper reads the status.
+  Native interruption support installs process-wide handlers, so serialize
+  solves across all instances with that feature enabled.
 
 ## Design precedents and licensing
 
