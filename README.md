@@ -94,7 +94,10 @@ export LD_LIBRARY_PATH="$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 ### Windows
 
-Use an x64 Visual Studio developer PowerShell with CMake on PATH.
+Use an x64 Visual Studio developer PowerShell. Check that `cmake --help`
+lists the Visual Studio 17 2022 generator. If it is missing, use
+`Get-Command cmake -All` to check for a conflicting installation such as
+Rtools. Visual Studio's C++ CMake tools include a compatible executable.
 
 ```powershell
 $prefix = "$HOME\osqp-1.0.0"

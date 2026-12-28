@@ -13,6 +13,8 @@ jobs:
         compiler: [dmd-2.114.0, ldc-1.43.0]
         long: ["ON", "OFF"]
     runs-on: ${{ matrix.os }}
+    env:
+      TEST_COMPILER: ${{ startsWith(matrix.compiler, 'dmd') && 'dmd' || 'ldc2' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dlang-community/setup-dlang@v2
@@ -31,9 +33,13 @@ jobs:
           $build = Join-Path $env:RUNNER_TEMP build
           git clone --branch v1.0.0 --depth 1 https://github.com/osqp/osqp.git $src
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake -S $src -B $build "-DCMAKE_INSTALL_PREFIX=$prefix" -DCMAKE_BUILD_TYPE=Release -DOSQP_BUILD_STATIC_LIB=OFF -DOSQP_BUILD_DEMO_EXE=OFF -DOSQP_USE_LONG=${{ matrix.long }}
+          $generator = @()
+          if ($IsWindows) { $generator = @('-G', 'Visual Studio 17 2022', '-A', 'x64') }
+          cmake -S $src -B $build @generator "-DCMAKE_INSTALL_PREFIX=$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release -DOSQP_BUILD_STATIC_LIB=OFF -DOSQP_BUILD_DEMO_EXE=OFF -DOSQP_USE_LONG=${{ matrix.long }}
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build $build --config Release --target install --parallel 2
+          cmake --build $build --config Release --parallel 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --install $build --config Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "OSQP_INCLUDE_DIR=$prefix/include/osqp" >> $env:GITHUB_ENV
           "OSQP_LIB_DIR=$prefix/lib" >> $env:GITHUB_ENV
@@ -44,4 +50,6 @@ jobs:
             "LD_LIBRARY_PATH=$prefix/lib" >> $env:GITHUB_ENV
           }
       - name: Compare C and D, run tests, examples and external consumer
-        run: python tests/run.py ${{ startsWith(matrix.compiler, 'dmd') && 'dmd' || 'ldc2' }}
+        run: python tests/run.py ${{ env.TEST_COMPILER }}
+      - name: Check optimized benchmark drivers and D allocation expectations
+        run: python benchmarks/run.py ${{ env.TEST_COMPILER }} --trials 1 --reps 100
