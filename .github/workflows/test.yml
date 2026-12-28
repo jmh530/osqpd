@@ -1,0 +1,47 @@
+name: Test
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+        compiler: [dmd-2.114.0, ldc-1.43.0]
+        long: ["ON", "OFF"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dlang-community/setup-dlang@v2
+        with:
+          compiler: ${{ matrix.compiler }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Install OSQP 1.0.0
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP native
+          $src = Join-Path $env:RUNNER_TEMP osqp
+          $build = Join-Path $env:RUNNER_TEMP build
+          git clone --branch v1.0.0 --depth 1 https://github.com/osqp/osqp.git $src
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake -S $src -B $build "-DCMAKE_INSTALL_PREFIX=$prefix" -DCMAKE_BUILD_TYPE=Release -DOSQP_BUILD_STATIC_LIB=OFF -DOSQP_BUILD_DEMO_EXE=OFF -DOSQP_USE_LONG=${{ matrix.long }}
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build $build --config Release --target install --parallel 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "OSQP_INCLUDE_DIR=$prefix/include/osqp" >> $env:GITHUB_ENV
+          "OSQP_LIB_DIR=$prefix/lib" >> $env:GITHUB_ENV
+          if ($IsWindows) {
+            "$prefix/bin" >> $env:GITHUB_PATH
+          } else {
+            "LIBRARY_PATH=$prefix/lib" >> $env:GITHUB_ENV
+            "LD_LIBRARY_PATH=$prefix/lib" >> $env:GITHUB_ENV
+          }
+      - name: Compare C and D, run tests, examples and external consumer
+        run: python tests/run.py ${{ startsWith(matrix.compiler, 'dmd') && 'dmd' || 'ldc2' }}
