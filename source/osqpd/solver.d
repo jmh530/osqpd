@@ -363,14 +363,14 @@ struct Solver
     }
 
     /// Release the workspace immediately. Safe to repeat.
-    void close() @trusted nothrow @nogc
+    void close() scope @trusted nothrow @nogc
     {
         if (handle) native!(c.osqp_cleanup)(handle);
         handle = null;
         n = m = pCount = aCount = 0;
     }
 
-    ~this() @safe nothrow @nogc { close(); }
+    ~this() scope @safe nothrow @nogc { close(); }
 }
 
 @safe unittest

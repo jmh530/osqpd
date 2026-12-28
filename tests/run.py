@@ -42,6 +42,11 @@ def check(dc, tmp):
     print(actual, end="")
 
     run("dub", "test", *flags)
+    # Include the external caller so Phobos move into a live solver is
+    # checked under DIP1000 as well as ordinary DUB settings.
+    run(dc, "-preview=dip1000", "-w", "-unittest", "-o-", "-Isource",
+        "-I" + include, *sorted((ROOT / "source/osqpd").glob("*.d")),
+        "tests/consumer/source/app.d")
     for app in ("example", "example/buffers"):
         run("dub", "run", "--root=" + app, *flags)
 
