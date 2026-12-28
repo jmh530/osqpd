@@ -35,6 +35,12 @@ cannot safely diagnose an arbitrary mismatched library. Keep the generated
 configuration header with the library that built it. Verify the library
 search path before running either executable.
 
+Problem validation also checks the index arithmetic for the KKT matrix,
+QDLDL's three work vectors, the derivative right-hand side and the bundled
+AMD ordering workspace. OSQP 1.0.0's AMD uses C `LONG_MAX` as its long-index
+limit. On Windows x64 this can constrain ordering even with 64-bit OSQP
+indices. These checks cannot predict factorization fill or available memory.
+
 ## ImportC and linking
 
 Local checks used DMD 2.114.0, LDC 1.43.0 and the two index configurations

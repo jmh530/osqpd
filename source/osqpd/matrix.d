@@ -102,6 +102,35 @@ struct CscView
     }
 }
 
+// Check signed intermediate expressions before narrowing or adding counts.
+private bool fitsWorkspace(ulong n, ulong m, ulong p, ulong a) @safe pure nothrow @nogc
+{
+    enum ulong limit = Index.max;
+    // QDLDL iwork uses 3*(n+m), derivative RHS uses 2*(n+2*m).
+    if (n > limit / 3 || m > limit / 3 - n || m > (limit / 2 - n) / 2)
+        return false;
+    // Upper bound on KKT entries, including the added diagonal.
+    return p <= limit - n - m && a <= limit - n - m - p;
+}
+
+// The bundled AMD uses LONG_MAX for its long-index ordering even on Win64.
+// Its workspace must fit strictly below both the index and allocation limits.
+private enum ulong amdLimit = () {
+    import core.stdc.config : c_long;
+    import std.algorithm.comparison : min;
+    return min(cast(ulong) Index.max, cast(ulong) c_long.max, size_t.max / Index.sizeof);
+}();
+
+private bool fitsOrdering(ulong dimension, ulong offDiagonal) @safe pure nothrow @nogc
+{
+    // AMD orders KKT + KKT' with the diagonal excluded. It reserves
+    // nzaat + floor(nzaat/5) + 7*dimension entries.
+    if (dimension > (amdLimit - 1) / 7 || offDiagonal > (amdLimit - 1) / 2)
+        return false;
+    const nzaat = 2 * offDiagonal;
+    return nzaat + nzaat / 5 < amdLimit - 7 * dimension;
+}
+
 /// Minimize 0.5 x' P x + q' x subject to lower <= A x <= upper.
 struct Problem
 {
@@ -125,17 +154,25 @@ struct Problem
         const n = q.length, m = lower.length;
         if (!n || P.rows != n || P.cols != n || A.rows != m || A.cols != n)
             return ApiStatus("Expected nonempty q, square P and compatible A");
-        // OSQP 1.0 forms a KKT matrix and may allocate a derivative RHS
-        // of length 2 * (n + 2*m). Check before narrowing to OSQPInt.
-        enum ulong limit = Index.max;
-        if (n > limit / 2 || m > (limit / 2 - n) / 2 ||
-            P.values.length > limit - n - m ||
-            A.values.length > limit - n - m - P.values.length)
+        if (!fitsWorkspace(n, m, P.values.length, A.values.length))
             return ApiStatus("Problem exceeds native workspace index range");
         auto status = P.validate(true);
         if (!status.ok) return status;
         status = A.validate();
         if (!status.ok) return status;
+        // Count P's diagonal only near the AMD limit. Sorted upper CSC
+        // places a diagonal entry last in its column, even for stored zeros.
+        ulong edges = cast(ulong) P.values.length + A.values.length;
+        if (!fitsOrdering(n + m, edges))
+        {
+            foreach (col; 0 .. n)
+            {
+                const end = P.offsets[col + 1];
+                if (end > P.offsets[col] && P.indices[end - 1] == col) --edges;
+            }
+            if (!fitsOrdering(n + m, edges))
+                return ApiStatus("Problem exceeds native AMD ordering range");
+        }
         if (!finite(q)) return ApiStatus("Linear cost must be finite");
         return checkBounds(lower, upper, m);
     }
@@ -160,6 +197,28 @@ package ApiStatus checkBounds(scope const(double)[] lower, scope const(double)[]
             return ApiStatus("Invalid bounds or lower exceeds upper");
     }
     return ApiStatus.init;
+}
+
+@safe nothrow @nogc unittest
+{
+    enum ulong limit = Index.max;
+    assert(fitsWorkspace(limit / 3, 0, 0, 0));
+    assert(!fitsWorkspace(limit / 3 + 1, 0, 0, 0));
+    assert(!fitsWorkspace(limit / 3, 1, 0, 0));
+    assert(fitsWorkspace(1, (limit / 2 - 1) / 2, 0, 0));
+    assert(!fitsWorkspace(1, (limit / 2 - 1) / 2 + 1, 0, 0));
+    assert(fitsWorkspace(1, 1, 1, limit - 3));
+    assert(!fitsWorkspace(1, 1, 1, limit - 2));
+    assert(!fitsWorkspace(ulong.max, 0, 0, 0));
+    assert(!fitsWorkspace(1, 0, ulong.max, 0));
+    enum dimension = (amdLimit - 1) / 7;
+    assert(fitsOrdering(dimension, 0));
+    assert(!fitsOrdering(dimension + 1, 0));
+    // Five edges use exactly twelve entries including AMD's extra space.
+    enum narrow = (amdLimit - 1 - 12) / 7;
+    assert(fitsOrdering(narrow, 5));
+    assert(!fitsOrdering(narrow + 1, 5));
+    assert(!fitsOrdering(1, ulong.max));
 }
 
 @safe nothrow @nogc unittest
