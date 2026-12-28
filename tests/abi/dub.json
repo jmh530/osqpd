@@ -1,0 +1,4 @@
+{
+    "name": "osqpd-abi",
+    "dependencies": {"osqpd": {"path": "../.."}}
+}

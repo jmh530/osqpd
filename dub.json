@@ -1,0 +1,10 @@
+{
+    "name": "osqpd",
+    "description": "A D interface to the native OSQP quadratic programming solver",
+    "authors": ["John Michael Hall"],
+    "license": "MIT",
+    "targetType": "library",
+    "importPaths": ["source", "$OSQP_INCLUDE_DIR"],
+    "libs-posix": ["osqp"],
+    "sourceFiles-windows": ["$OSQP_LIB_DIR/osqp.lib"]
+}

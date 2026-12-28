@@ -1,0 +1,14 @@
+.dub/
+dub.selections.json
+*.obj
+*.o
+*.exe
+*.pdb
+*.ilk
+*.lib
+*.a
+/osqpd-test-*
+/tests/abi/osqpd-abi
+/tests/consumer/osqpd-consumer
+/example/osqpd-example
+/example/buffers/osqpd-buffers
