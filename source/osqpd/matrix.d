@@ -48,6 +48,28 @@ struct CscView
     const(Index)[] offsets, indices;
     const(double)[] values;
 
+    /// Infer the number of columns. As with the aggregate constructor,
+    /// validate the borrowed arrays at setup or explicitly with validate().
+    static CscView fromColumns(size_t rows, return scope const(Index)[] offsets,
+        return scope const(Index)[] indices, return scope const(double)[] values)
+        @safe pure nothrow @nogc
+    {
+        const cols = offsets.length ? offsets.length - 1 : 0;
+        return CscView(rows, cols, offsets, indices, values);
+    }
+
+    /// Borrow the diagonal, keeping explicit zeros for later value updates.
+    /// One GC array supplies both offsets and row indices.
+    static CscView diagonal(return scope const(double)[] values) @safe
+    {
+        const n = values.length;
+        if (n >= Index.max || n == size_t.max)
+            throw new OsqpException("Diagonal exceeds the native index range", 0);
+        auto offsets = new Index[n + 1];
+        foreach (i, ref entry; offsets) entry = cast(Index) i;
+        return CscView(n, n, offsets, offsets[0 .. n], values);
+    }
+
     ApiStatus validate(bool upper = false) const scope @safe pure nothrow @nogc
     {
         if (rows > Index.max || cols >= Index.max || values.length > Index.max ||
@@ -87,6 +109,16 @@ struct Problem
     const(double)[] q;
     CscView A;
     const(double)[] lower, upper;
+
+    /// Borrow P and q and allocate the zero-row matrix's offsets on the GC.
+    static Problem unconstrained(return scope CscView P, return scope const(double)[] q)
+        @safe
+    {
+        if (q.length >= Index.max || q.length == size_t.max)
+            throw new OsqpException("Problem exceeds the native index range", 0);
+        auto A = CscView(0, q.length, new Index[q.length + 1], null, null);
+        return Problem(P, q, A, null, null);
+    }
 
     ApiStatus validate() const scope @safe pure nothrow @nogc
     {
@@ -128,6 +160,31 @@ package ApiStatus checkBounds(scope const(double)[] lower, scope const(double)[]
             return ApiStatus("Invalid bounds or lower exceeds upper");
     }
     return ApiStatus.init;
+}
+
+@safe nothrow @nogc unittest
+{
+    Index[4] offsets = [0, 1, 1, 2];
+    Index[2] indices = [0, 1];
+    double[2] values = [1, 2];
+    auto a = CscView.fromColumns(2, offsets[], indices[], values[]);
+    assert(a.cols == 3 && a.validate.ok);
+    values[1] = 4;
+    assert(a.values[1] == 4);
+    assert(!CscView.fromColumns(0, null, null, null).validate.ok);
+}
+
+@safe unittest
+{
+    double[3] values = [2, 0, 1];
+    auto a = CscView.diagonal(values[]);
+    assert(a.validate(true).ok && a.offsets == [0, 1, 2, 3]);
+    assert(a.indices == [0, 1, 2] && a.values.length == 3);
+    values[1] = 3;
+    assert(a.values[1] == 3);
+    auto p = Problem.unconstrained(a, [0, 0, 0]);
+    assert(p.validate.ok && p.A.rows == 0 && p.A.offsets == [0, 0, 0, 0]);
+    assert(!Problem.unconstrained(a, [1]).validate.ok);
 }
 
 @safe unittest

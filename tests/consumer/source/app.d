@@ -17,8 +17,8 @@ private Solver makeSolver() @safe
     double[3] px = [4, 1, 2], l = [1, 0, 0], u = [1, .7, .7];
     double[4] ax = 1;
     double[2] q = 1;
-    auto problem = Problem(CscView(2, 2, pp[], pi[], px[]), q[],
-        CscView(3, 2, ap[], ai[], ax[]), l[], u[]);
+    auto problem = Problem(CscView.fromColumns(2, pp[], pi[], px[]), q[],
+        CscView.fromColumns(3, ap[], ai[], ax[]), l[], u[]);
     Settings settings;
     settings.verbose = false;
     settings.epsAbs = settings.epsRel = 1e-8;
@@ -41,6 +41,13 @@ private void batch(ref Solver solver) @safe nothrow @nogc
 
 void main() @safe
 {
+    Settings settings;
+    settings.verbose = false;
+    settings.epsAbs = settings.epsRel = 1e-8;
+    auto free = solve(Problem.unconstrained(CscView.diagonal([2, 4]), [-4, 4]), settings);
+    assert(free.status == SolveStatus.solved && !free.y.length);
+    assert(abs(free.x[0] - 2) < 1e-6 && abs(free.x[1] + 1) < 1e-6);
+
     SolveResult first, last;
     {
         auto a = makeSolver();
