@@ -13,6 +13,33 @@ The raw module simply re-exports the installed header.
 C names. The library has no third-party D dependencies. No binding generator,
 C adapter or copied OSQP declarations are required.
 
+## Build the API reference
+
+After [installing OSQP](../README.md#install-the-native-dependency), run one
+of the following commands from the osqpd checkout. Substitute `ldc2` for
+`dmd` to use LDC. The commands generate HTML without linking an application.
+
+### Linux
+
+```sh
+dmd -w -o- -D -Dd=.dub/docs -Isource -I"$OSQP_INCLUDE_DIR" \
+    -J"$OSQP_INCLUDE_DIR" source/osqpd/*.d
+```
+
+### Windows PowerShell
+
+```powershell
+$sources = (Get-ChildItem source/osqpd/*.d).FullName
+dmd -w -o- -D "-Dd=.dub/docs" -Isource "-I$env:OSQP_INCLUDE_DIR" `
+    "-J$env:OSQP_INCLUDE_DIR" $sources
+```
+
+### Read the generated pages
+
+Open `.dub/docs/package.html` and follow the links to the matrix, solver
+and raw modules. The reference describes the installed build, including
+the native index width. Regenerate it when you switch configurations.
+
 ## ABI checks
 
 Run [tests/run.py](../tests/run.py) with a matched header and library installation.
