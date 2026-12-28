@@ -69,51 +69,29 @@ private c.OSQPCscMatrix descriptor(const CscView a) nothrow @nogc
     return result;
 }
 
-// Named constants avoid a DMD 2.114 -g / MSVC 14.35 enum debug-info crash.
 /// Termination is separate from failure of the API call.
-struct SolveStatus
+enum SolveStatus : Index
 {
-    Index code = c.OSQP_UNSOLVED;
-    enum unsolved = SolveStatus(c.OSQP_UNSOLVED);
-    enum solved = SolveStatus(c.OSQP_SOLVED);
-    enum solvedInaccurate = SolveStatus(c.OSQP_SOLVED_INACCURATE);
-    enum primalInfeasible = SolveStatus(c.OSQP_PRIMAL_INFEASIBLE);
-    enum primalInfeasibleInaccurate = SolveStatus(c.OSQP_PRIMAL_INFEASIBLE_INACCURATE);
-    enum dualInfeasible = SolveStatus(c.OSQP_DUAL_INFEASIBLE);
-    enum dualInfeasibleInaccurate = SolveStatus(c.OSQP_DUAL_INFEASIBLE_INACCURATE);
-    enum maxIterations = SolveStatus(c.OSQP_MAX_ITER_REACHED);
-    enum timeLimit = SolveStatus(c.OSQP_TIME_LIMIT_REACHED);
-    enum nonConvex = SolveStatus(c.OSQP_NON_CVX);
-    enum interrupted = SolveStatus(c.OSQP_SIGINT);
-
-    string toString() const @safe pure nothrow @nogc
-    {
-        switch (code)
-        {
-            case solved.code: return "solved";
-            case solvedInaccurate.code: return "solved inaccurate";
-            case primalInfeasible.code: return "primal infeasible";
-            case primalInfeasibleInaccurate.code: return "primal infeasible inaccurate";
-            case dualInfeasible.code: return "dual infeasible";
-            case dualInfeasibleInaccurate.code: return "dual infeasible inaccurate";
-            case maxIterations.code: return "maximum iterations reached";
-            case timeLimit.code: return "time limit reached";
-            case nonConvex.code: return "non-convex";
-            case interrupted.code: return "interrupted";
-            case unsolved.code: return "unsolved";
-            default: return "unknown";
-        }
-    }
+    unsolved = c.OSQP_UNSOLVED,
+    solved = c.OSQP_SOLVED,
+    solvedInaccurate = c.OSQP_SOLVED_INACCURATE,
+    primalInfeasible = c.OSQP_PRIMAL_INFEASIBLE,
+    primalInfeasibleInaccurate = c.OSQP_PRIMAL_INFEASIBLE_INACCURATE,
+    dualInfeasible = c.OSQP_DUAL_INFEASIBLE,
+    dualInfeasibleInaccurate = c.OSQP_DUAL_INFEASIBLE_INACCURATE,
+    maxIterations = c.OSQP_MAX_ITER_REACHED,
+    timeLimit = c.OSQP_TIME_LIMIT_REACHED,
+    nonConvex = c.OSQP_NON_CVX,
+    interrupted = c.OSQP_SIGINT
 }
 
-struct PolishStatus
+enum PolishStatus : Index
 {
-    Index code = c.OSQP_POLISH_NOT_PERFORMED;
-    enum notPerformed = PolishStatus(c.OSQP_POLISH_NOT_PERFORMED);
-    enum success = PolishStatus(c.OSQP_POLISH_SUCCESS);
-    enum failed = PolishStatus(c.OSQP_POLISH_FAILED);
-    enum linearSystemError = PolishStatus(c.OSQP_POLISH_LINSYS_ERROR);
-    enum noActiveSet = PolishStatus(c.OSQP_POLISH_NO_ACTIVE_SET_FOUND);
+    notPerformed = c.OSQP_POLISH_NOT_PERFORMED,
+    success = c.OSQP_POLISH_SUCCESS,
+    failed = c.OSQP_POLISH_FAILED,
+    linearSystemError = c.OSQP_POLISH_LINSYS_ERROR,
+    noActiveSet = c.OSQP_POLISH_NO_ACTIVE_SET_FOUND
 }
 
 /// Scalar diagnostics, independent of solver lifetime.
@@ -212,16 +190,85 @@ struct Solver
         return ApiStatus.init;
     }
 
+    /// Replace the entire linear cost without rebuilding the workspace.
+    void updateCost(scope const(double)[] q) @safe
+    {
+        tryUpdateCost(q).check();
+    }
+
+    ApiStatus tryUpdateCost(scope const(double)[] q) @trusted nothrow @nogc
+    {
+        if (!isOpen) return ApiStatus("Solver is closed");
+        if (q.length != n || !finite(q)) return ApiStatus("Invalid linear cost");
+        return updated(native!(c.osqp_update_data_vec)(handle, q.ptr, null, null));
+    }
+
+    /// Replace both bounds together so ordering can be checked before the call.
+    void updateBounds(scope const(double)[] lower, scope const(double)[] upper) @safe
+    {
+        tryUpdateBounds(lower, upper).check();
+    }
+
+    ApiStatus tryUpdateBounds(scope const(double)[] lower, scope const(double)[] upper)
+        @trusted nothrow @nogc
+    {
+        if (!isOpen) return ApiStatus("Solver is closed");
+        auto status = checkBounds(lower, upper, m);
+        if (!status.ok || !m) return status;
+        return updated(native!(c.osqp_update_data_vec)(handle, null, lower.ptr, upper.ptr));
+    }
+
+    // A failed native refactorization may have already modified the workspace.
+    private ApiStatus updated(Index code) @safe nothrow @nogc
+    {
+        if (!code) return ApiStatus.init;
+        close();
+        return ApiStatus("OSQP update failed and the workspace was closed", code);
+    }
+
+    /// Supply a primal start, a dual start, or both. Enables native warm starting.
+    void warmStart(scope const(double)[] x, scope const(double)[] y = null) @safe
+    {
+        tryWarmStart(x, y).check();
+    }
+
+    ApiStatus tryWarmStart(scope const(double)[] x, scope const(double)[] y = null)
+        @trusted nothrow @nogc
+    {
+        if (!isOpen) return ApiStatus("Solver is closed");
+        if ((!x.length && !y.length) || (x.length && x.length != n) ||
+            (y.length && y.length != m) || !finite(x) || !finite(y))
+            return ApiStatus("Invalid warm start");
+        // Even a zero-length slice may have a non-null pointer.
+        auto code = native!(c.osqp_warm_start)(handle,
+            x.length ? x.ptr : null, y.length ? y.ptr : null);
+        if (code) return ApiStatus("OSQP warm start failed", code);
+        return ApiStatus.init;
+    }
+
+    /// Reset iterates to zero without changing the warm-start setting.
+    void coldStart() @safe
+    {
+        tryColdStart().check();
+    }
+
+    ApiStatus tryColdStart() @trusted nothrow @nogc
+    {
+        if (!isOpen) return ApiStatus("Solver is closed");
+        native!(c.osqp_cold_start)(handle);
+        return ApiStatus.init;
+    }
+
     private ApiStatus run(out SolveInfo info) @trusted nothrow @nogc
     {
         if (!isOpen) return ApiStatus("Solver is closed");
         auto code = native!(c.osqp_solve)(handle);
         if (code != 0) return ApiStatus("OSQP solve failed", code);
         const data = handle.info;
-        info.status = SolveStatus(data.status_val);
+        info.status = cast(SolveStatus) data.status_val;
         // OSQP 1.0 does not clear a previous polish status when skipping polish.
         if (info.status == SolveStatus.solved)
-            info.polishing = PolishStatus(data.status_polish);
+            info.polishing = cast(PolishStatus) data.status_polish;
         info.iterations = data.iter;
         info.objective = data.obj_val;
         info.primalResidual = data.prim_res;
@@ -351,6 +398,87 @@ struct Solver
     auto result = solve(p, settings);
     assert(result.hasPrimalCertificate && result.primalCertificate.length == 3);
     assert(!result.x.length && !result.y.length && !result.dualCertificate.length);
+}
+
+@safe unittest
+{
+    import std.algorithm.mutation : move;
+    import std.exception : assertThrown;
+    import std.math : abs;
+    SolveResult original, infeasible;
+    {
+        auto p = exampleProblem();
+        auto settings = accurate();
+        settings.polishing = true;
+        auto source = Solver(p, settings);
+        original = source.solve();
+        auto solver = move(source);
+        assert(!source.tryUpdateCost(p.q).ok);
+        assert(!source.tryUpdateBounds(p.lower, p.upper).ok);
+        assert(!source.tryWarmStart(original.x).ok);
+        assertThrown!OsqpException(source.coldStart());
+
+        solver.updateCost([0, 1]);
+        solver.warmStart(original.x, original.y);
+        auto changed = solver.solve();
+        assert(abs(changed.x[0] - .5) < 1e-6 && abs(changed.x[1] - .5) < 1e-6);
+        assert(abs(changed.objective - 1.5) < 1e-6);
+        assert(!solver.tryUpdateCost([1]).ok);
+        assert(!solver.tryUpdateCost([double.infinity, 1]).ok);
+        assert(!solver.tryUpdateBounds([1, 0, 1], p.upper).ok);
+        assertThrown!OsqpException(solver.updateBounds(null, p.upper));
+        assert(!solver.tryWarmStart(null).ok);
+        assert(!solver.tryWarmStart([1]).ok && !solver.tryWarmStart(null, [1]).ok);
+        assert(!solver.tryWarmStart([1, double.nan]).ok);
+        solver.warmStart(changed.x);
+        solver.warmStart(changed.x[1 .. 1], changed.y);
+        assert(abs(solver.solve().objective - 1.5) < 1e-6);
+
+        solver.coldStart();
+        solver.updateBounds([1, .6, .6], p.upper);
+        infeasible = solver.solve();
+        assert(infeasible.status == SolveStatus.primalInfeasible);
+        assert(infeasible.polishing == PolishStatus.notPerformed);
+        double[2] x = 42;
+        double[3] y;
+        auto info = solver.solveInto(x[], y[]);
+        assert(info.hasPrimalCertificate && x[0] == 42 && abs(y[0]) > .9);
+        solver.updateBounds(p.lower, p.upper);
+        solver.updateCost(p.q);
+        assert(abs(solver.solve().objective - 1.88) < 1e-6);
+    }
+    assert(abs(original.x[0] - .3) < 1e-6 && abs(original.y[2]) > .1);
+    assert(abs(infeasible.primalCertificate[0]) > .9);
+}
+
+@safe nothrow @nogc unittest
+{
+    // All input arrays may be stack-allocated and reused after setup.
+    Index[2] offsets = [0, 1];
+    Index[1] row = [0];
+    double[1] coeff = [1], q = [-2], lower = [0], upper = [1];
+    auto a = CscView(1, 1, offsets[], row[], coeff[]);
+    auto p = Problem(a, q[], a, lower[], upper[]);
+    Solver s;
+    Settings settings;
+    settings.verbose = false;
+    assert(s.trySetup(p, settings).ok);
+    coeff[0] = q[0] = upper[0] = 0;
+    SolveInfo info;
+    double[1] x, y;
+    assert(s.trySolveInto(x[], y[], info).ok && x[0] > .99);
+    foreach (i; 0 .. 100)
+    {
+        q[0] = i % 2 ? -2 : 1;
+        assert(s.tryUpdateCost(q[]).ok);
+        assert(s.tryWarmStart(x[], y[]).ok);
+        assert(s.trySolveInto(x[], y[], info).ok && info.status == SolveStatus.solved);
+        assert(i % 2 ? x[0] > .99 : x[0] < .01);
+    }
+    assert(s.tryColdStart().ok);
+    upper[0] = 3;
+    assert(s.tryUpdateBounds(lower[], upper[]).ok);
+    s.close();
 }
 
 version (unittest)
