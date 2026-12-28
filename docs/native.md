@@ -63,8 +63,11 @@ heap activity. Setup allocates native storage, and operations such as
 polishing may allocate more. Unexpected native allocation failures depend
 on OSQP returning control to the caller.
 
-On this Windows installation DMD `-g` with MSVC 14.35.32215 `link.exe`
-sometimes failed with exit code `-1073741819`. This also occurred when
+### Windows debug builds
+
+Use the Visual Studio 2022 17.14 C++ tools (MSVC 14.44) for DMD 2.114.0.
+The Windows event log traced the MSVC 14.35.32215 linker crash to
+`mspdbcore.dll` during PDB generation. This also occurred when
 linking the following standalone file with `dmd -g minimal.d`, without an
 OSQP header or library. The exact trigger remains unresolved.
 
@@ -81,17 +84,12 @@ enum SolveStatus : Index
 }
 ```
 
-LDC worked with debug symbols. On Windows the runner uses DMD's plain
-build for applications and explicit unittest and debug conditions without
-`-g` for the test binary. Assertions stay enabled. The DUB package does
-not force any flags or linker choice on consumers. To use the same DMD
-workaround in a fresh PowerShell session, run the following commands.
-
-```powershell
-dub run --root=example --compiler=dmd --build=plain
-$env:DFLAGS = "-unittest -debug"
-try { dub test --compiler=dmd } finally { Remove-Item Env:DFLAGS }
-```
+After updating and restarting Windows, DMD selected `link.exe`
+14.44.35230 automatically. That linker produced a PDB from the same
+object that failed with 14.35. Both DMD and LDC passed with normal
+debug builds. The test runner and CI use DUB's default debug and
+unittest settings. If several toolsets are installed, check the linker
+path in the output of `dmd -g -v minimal.d`.
 
 ## Ownership and repeated solves
 

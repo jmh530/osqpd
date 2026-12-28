@@ -32,12 +32,8 @@ def check(dc, tmp):
         run("cc", "-std=c11", "-I" + include, probe, "-losqp", "-o", native)
     expected = run(native, capture=True)
 
-    # Older MSVC link.exe can crash processing DMD's debug records.
-    # Keep assertions enabled, omit only the symbolic debug information.
-    plain = WINDOWS and Path(dc).stem.lower() == "dmd"
     flags = ["--compiler=" + dc, "--skip-registry=all", "--force"]
-    mode = "--build=plain" if plain else "--build=debug"
-    run("dub", "build", "--root=tests/abi", mode, *flags)
+    run("dub", "build", "--root=tests/abi", *flags)
     binary = "osqpd-abi.exe" if WINDOWS else "osqpd-abi"
     actual = run(ROOT / "tests/abi" / binary, capture=True)
     if actual != expected:
@@ -45,12 +41,9 @@ def check(dc, tmp):
             expected.splitlines(), actual.splitlines(), "C", "D", lineterm="")))
     print(actual, end="")
 
-    env = os.environ.copy()
-    if plain:
-        env["DFLAGS"] = "-unittest -debug"
-    run("dub", "test", *flags, env=env)
+    run("dub", "test", *flags)
     for app in ("example", "example/buffers"):
-        run("dub", "run", "--root=" + app, mode, *flags)
+        run("dub", "run", "--root=" + app, *flags)
 
     # Build outside the package tree with only a path dependency.
     consumer = ROOT / "tests/consumer"
@@ -58,7 +51,7 @@ def check(dc, tmp):
     manifest = json.loads((consumer / "dub.json").read_text())
     manifest["dependencies"]["osqpd"]["path"] = str(ROOT)
     (tmp / "dub.json").write_text(json.dumps(manifest))
-    run("dub", "run", mode, *flags, cwd=tmp)
+    run("dub", "run", *flags, cwd=tmp)
 
 
 if __name__ == "__main__":

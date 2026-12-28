@@ -96,7 +96,7 @@ $env:PATH = "$prefix\bin;$env:PATH"
 
 DUB links `osqp.lib` on Windows and `-losqp` on POSIX. Ensure the loader
 finds the matching `osqp.dll` or `libosqp.so` when running your application.
-See the [compiler notes](docs/native.md) for a Windows DMD debug-link issue.
+For DMD 2.114.0 use MSVC 14.44. See the [Windows debug build notes](docs/native.md#windows-debug-builds).
 
 ## Run and test
 
