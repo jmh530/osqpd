@@ -200,9 +200,11 @@ and `polishing` directly or via `result.info`.
 | Iteration or time limit | Last iterate in `x` and `y` | Both written |
 | Primal infeasible, including inaccurate | `primalCertificate` | Only `y` written |
 | Dual infeasible, including inaccurate | `dualCertificate` | Only `x` written |
-| Nonconvex termination | No vectors | Neither written |
+| Nonconvex termination | No vectors, NaN objective | Neither written |
 
-A last iterate need not be feasible or optimal. Infeasibility and limits are
+A last iterate need not be feasible or optimal. `nonConvex` can also indicate
+diverging residuals in a badly scaled problem. Its objective is `double.nan`
+in both output modes. Infeasibility and limits are
 normal outcomes. Invalid arguments, closed handles and failed native calls
 raise `OsqpException`. Its `nativeCode` is zero for wrapper checks.
 

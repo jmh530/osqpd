@@ -101,7 +101,9 @@ struct SolveInfo
     SolveStatus status;
     PolishStatus polishing;
     Index iterations;
-    double objective, primalResidual, dualResidual;
+    /// Native objective, or NaN for nonconvex termination.
+    double objective;
+    double primalResidual, dualResidual;
 
     bool hasPrimalCertificate() const @safe pure nothrow @nogc
     {
@@ -333,7 +335,8 @@ struct Solver
         if (info.status == SolveStatus.solved)
             info.polishing = cast(PolishStatus) data.status_polish;
         info.iterations = data.iter;
-        info.objective = data.obj_val;
+        // OSQP 1.0.0 casts the integer 0x7fc00000 to a finite OSQPFloat.
+        info.objective = info.status == SolveStatus.nonConvex ? double.nan : data.obj_val;
         info.primalResidual = data.prim_res;
         info.dualResidual = data.dual_res;
         return ApiStatus.init;
@@ -583,6 +586,23 @@ struct Solver
     assert(!s.tryUpdateMatrices([1], [1]).ok);
     assert(s.trySetup(p, accurate()).ok);
     assert(abs(s.solve().x[0] - 1) < 1e-6);
+}
+
+@safe unittest
+{
+    import std.math : isNaN;
+    // Extreme scaling makes OSQP 1.0.0 report diverging residuals.
+    auto p = Problem.unconstrained(CscView.diagonal([1]), [-1e40]);
+    auto settings = accurate();
+    settings.maxIterations = 1;
+    auto solver = Solver(p, settings);
+    auto result = solver.solve();
+    assert(result.status == SolveStatus.nonConvex && isNaN(result.objective));
+    assert(!result.x.length && !result.y.length && solver.isOpen);
+    double[1] x = 42;
+    auto info = solver.solveInto(x[], null);
+    assert(info.status == SolveStatus.nonConvex && isNaN(info.objective));
+    assert(x[0] == 42 && solver.isOpen);
 }
 
 @safe unittest
