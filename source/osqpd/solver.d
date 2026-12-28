@@ -284,6 +284,14 @@ struct Solver
     private ApiStatus run(out SolveInfo info) @trusted nothrow @nogc
     {
         if (!isOpen) return ApiStatus("Solver is closed");
+        // OSQP 1.0 only reports an iteration limit from OSQP_UNSOLVED.
+        // A solve without intervening data updates can inherit the last
+        // status. An empty vector update resets info without refactoring.
+        if (handle.info.status_val != c.OSQP_UNSOLVED)
+        {
+            auto reset = updated(native!(c.osqp_update_data_vec)(handle, null, null, null));
+            if (!reset.ok) return reset;
+        }
         auto code = native!(c.osqp_solve)(handle);
         if (code != 0) return ApiStatus("OSQP solve failed", code);
         const data = handle.info;
@@ -522,6 +530,22 @@ struct Solver
     assert(!s.tryUpdateMatrices([1], [1]).ok);
     assert(s.trySetup(p, accurate()).ok);
     assert(abs(s.solve().x[0] - 1) < 1e-6);
+}
+
+@safe unittest
+{
+    // With a one-iteration budget only the exact warm start can converge.
+    auto p = Problem(CscView(1, 1, [0, 1], [0], [2]), [-4],
+        CscView(0, 1, [0, 0], null, null), null, null);
+    auto settings = accurate();
+    settings.maxIterations = 1;
+    auto s = Solver(p, settings);
+    s.warmStart([2]);
+    assert(s.solve().status == SolveStatus.solved);
+    s.coldStart();
+    auto limited = s.solve();
+    assert(limited.dualResidual > .1);
+    assert(limited.status == SolveStatus.maxIterations);
 }
 
 version (unittest)
