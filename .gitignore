@@ -10,5 +10,6 @@ dub.selections.json
 /osqpd-test-*
 /tests/abi/osqpd-abi
 /tests/consumer/osqpd-consumer
+/tests/numerical/osqpd-numerical
 /example/osqpd-example
 /example/buffers/osqpd-buffers

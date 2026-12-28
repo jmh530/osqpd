@@ -47,7 +47,7 @@ def check(dc, tmp):
     run(dc, "-preview=dip1000", "-w", "-unittest", "-o-", "-Isource",
         "-I" + include, *sorted((ROOT / "source/osqpd").glob("*.d")),
         "tests/consumer/source/app.d")
-    for app in ("example", "example/buffers"):
+    for app in ("tests/numerical", "example", "example/buffers"):
         run("dub", "run", "--root=" + app, *flags)
 
     # Build outside the package tree with only a path dependency.

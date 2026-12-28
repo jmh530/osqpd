@@ -1,0 +1,185 @@
+/// Reproducible optimality checks independent of the wrapper's result storage.
+module app;
+
+import osqpd;
+import std.conv : text;
+import std.exception : enforce;
+import std.math : abs;
+import std.random : Random, uniform;
+import std.stdio : writeln;
+
+private Settings accurate() @safe
+{
+    Settings settings;
+    settings.verbose = false;
+    settings.epsAbs = settings.epsRel = 1e-9;
+    return settings;
+}
+
+private struct Fixture
+{
+    Problem problem;
+    double[] primal, dual;
+    double objective;
+}
+
+// Choose optimal x and y first. P is strictly diagonally dominant and
+// positive definite. A is unit lower bidiagonal, so the dual is unique.
+// Build bounds satisfying complementarity and set q = -P*x - A'*y.
+private Fixture generate(size_t n, ref Random random) @safe
+{
+    auto x = new double[n], y = new double[n];
+    auto q = new double[n], lower = new double[n], upper = new double[n];
+    auto diagonal = new double[n], off = new double[n], sub = new double[n];
+    foreach (i; 0 .. n)
+    {
+        x[i] = uniform(-2.0, 2.0, random);
+        diagonal[i] = uniform(1.5, 3.0, random);
+        off[i] = uniform(-.4, .4, random);
+        sub[i] = uniform(-.3, .3, random);
+        const value = x[i] + (i ? sub[i] * x[i - 1] : 0);
+        const magnitude = uniform(.5, 2.0, random);
+        switch (i % 4)
+        {
+            case 0: // active upper bound
+                lower[i] = -infinity;
+                upper[i] = value;
+                y[i] = magnitude;
+                break;
+            case 1: // active lower bound
+                lower[i] = value;
+                upper[i] = infinity;
+                y[i] = -magnitude;
+                break;
+            case 2: // equality
+                lower[i] = upper[i] = value;
+                y[i] = magnitude;
+                break;
+            default: // strictly feasible
+                lower[i] = value - 1;
+                upper[i] = value + 1;
+                y[i] = 0;
+        }
+    }
+
+    auto pp = new Index[n + 1], ap = new Index[n + 1];
+    auto pi = new Index[2 * n - 1], ai = new Index[2 * n - 1];
+    auto px = new double[pi.length], ax = new double[ai.length];
+    size_t p, a;
+    double objective = 0;
+    foreach (i; 0 .. n)
+    {
+        double gradient = diagonal[i] * x[i];
+        if (i) gradient += off[i] * x[i - 1];
+        if (i + 1 < n) gradient += off[i + 1] * x[i + 1];
+        q[i] = -gradient - y[i] - (i + 1 < n ? sub[i + 1] * y[i + 1] : 0);
+        objective += x[i] * (0.5 * gradient + q[i]);
+
+        if (i)
+        {
+            pi[p] = cast(Index) (i - 1);
+            px[p++] = off[i];
+        }
+        pi[p] = cast(Index) i;
+        px[p++] = diagonal[i];
+        pp[i + 1] = cast(Index) p;
+
+        ai[a] = cast(Index) i;
+        ax[a++] = 1;
+        if (i + 1 < n)
+        {
+            ai[a] = cast(Index) (i + 1);
+            ax[a++] = sub[i + 1];
+        }
+        ap[i + 1] = cast(Index) a;
+    }
+    return Fixture(Problem(CscView.fromColumns(n, pp, pi, px), q,
+        CscView.fromColumns(n, ap, ai, ax), lower, upper), x, y, objective);
+}
+
+private void verify(scope const Fixture expected, SolveInfo info,
+    scope const(double)[] x, scope const(double)[] y) @safe
+{
+    const n = expected.primal.length;
+    enforce(info.status == SolveStatus.solved && x.length == n && y.length == n,
+        "Expected a full primal and dual solution");
+    enforce(info.primalResidual < 1e-6 && info.dualResidual < 1e-6,
+        "Unexpected residual");
+    enforce(abs(info.objective - expected.objective) < 1e-6 * n, "Objective mismatch");
+    foreach (i; 0 .. n)
+        if (!(abs(x[i] - expected.primal[i]) < 1e-6 &&
+              abs(y[i] - expected.dual[i]) < 1e-6))
+            throw new Exception(text("Mismatch at ", i, " of ", n,
+                " expected ", expected.primal[i], ", ", expected.dual[i],
+                " received ", x[i], ", ", y[i]));
+}
+
+private void checkFamily(size_t n, ref Random random, bool scale) @safe
+{
+    auto initial = generate(n, random);
+    auto settings = accurate();
+    if (!scale) settings.scaling = 0;
+    auto solver = Solver(initial.problem, settings);
+    auto first = solver.solve();
+    verify(initial, first.info, first.x, first.y);
+
+    auto x = new double[n], y = new double[n];
+    foreach (iteration; 0 .. 2)
+    {
+        auto next = generate(n, random);
+        auto p = next.problem;
+        solver.updateMatrices(p.P.values, p.A.values);
+        solver.updateCost(p.q);
+        solver.updateBounds(p.lower, p.upper);
+        if (iteration) solver.coldStart();
+        auto info = solver.solveInto(x, y);
+        verify(next, info, x, y);
+    }
+    solver.close();
+    verify(initial, first.info, first.x, first.y);
+}
+
+private void checkConditioning() @safe
+{
+    // Spectrum spans eight orders of magnitude. The minimizer is (1,-2,3).
+    auto problem = Problem.unconstrained(CscView.diagonal([1e-4, 1, 1e4]),
+        [-1e-4, 2, -3e4]);
+    auto settings = accurate();
+    settings.epsAbs = settings.epsRel = 1e-11;
+    auto result = solve(problem, settings);
+    enforce(result.status == SolveStatus.solved && abs(result.x[0] - 1) < 1e-5 &&
+        abs(result.x[1] + 2) < 1e-5 && abs(result.x[2] - 3) < 1e-5,
+        "Ill-conditioned diagonal problem");
+}
+
+private void checkCertificates() @safe
+{
+    // x >= 1 and x <= 0. A'v must vanish and the bound pairing must be negative.
+    auto p = Problem(CscView.diagonal([1]), [0],
+        CscView(2, 1, [0, 2], [0, 1], [1, 1]), [1, -infinity], [infinity, 0]);
+    auto infeasible = solve(p, accurate());
+    auto v = infeasible.primalCertificate;
+    enforce(infeasible.hasPrimalCertificate && v.length == 2 &&
+        v[0] < -.99 && v[1] > .99 && abs(v[0] + v[1]) < 1e-3,
+        "Invalid primal infeasibility certificate");
+
+    // q'd < 0, Pd = 0, and d must respect the lower-only constraint on x[1].
+    auto unbounded = Problem(CscView.diagonal([1, 0]), [0, -1],
+        CscView(1, 2, [0, 0, 1], [0], [1]), [0], [infinity]);
+    double[2] d;
+    double[1] untouched = [42];
+    auto info = solveInto(unbounded, d[], untouched[], accurate());
+    enforce(info.hasDualCertificate && abs(d[0]) < 1e-5 && d[1] > .99 &&
+        untouched[0] == 42, "Invalid dual infeasibility certificate");
+}
+
+void main() @safe
+{
+    auto random = Random(530);
+    foreach (i; 0 .. 32)
+        checkFamily(1 + 2 * i, random, i % 2 == 0);
+    checkFamily(4096, random, true);
+    checkConditioning();
+    checkCertificates();
+    writeln("99 known optima, conditioning and certificate checks passed");
+}
