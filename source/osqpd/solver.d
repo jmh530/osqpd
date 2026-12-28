@@ -1,4 +1,13 @@
-/// Lifetime and operations of a native OSQP workspace.
+/**
+Solve a $(LINK2 matrix.html#Problem, quadratic program) and inspect its outcome.
+
+Use `solve` for a single problem or `Solver` to reuse the native workspace.
+Both return a `SolveResult` with independent copies of the output vectors.
+Choose `solveInto` to reuse your own buffers.
+
+The `try` variants return an `ApiStatus`. Check `ok` first, then read the
+solver's termination status. A successful call can report infeasibility.
+*/
 module osqpd.solver;
 
 import c = osqpd.raw;
@@ -18,7 +27,13 @@ private template native(alias fn)
     enum native = cast(Reviewed) &fn;
 }
 
-/// Common controls, initialized to the installed header defaults.
+/**
+Controls for the next solver setup. Start with `Settings settings;` and
+override only the fields you need. OSQP supplies defaults for other options.
+Changing this struct after setup has no effect on an open solver.
+
+The defaults below apply to OSQP 1.0.0 with the built-in CPU backend.
+*/
 struct Settings
 {
     /// Whether the installed OSQP 1.0.0 build can enforce a time limit.
@@ -30,14 +45,22 @@ struct Settings
         return false;
     }();
 
+    /// Print progress reports by default. OSQP may still print diagnostics when this is false.
     bool verbose = c.OSQP_VERBOSE != 0;
+    /// Try to refine an optimal solution. Off by default. Polishing can allocate native memory.
     bool polishing = c.OSQP_POLISHING != 0;
+    /// Reuse the previous iterates on subsequent solves. Enabled by default.
     bool warmStarting = c.OSQP_WARM_STARTING != 0;
+    /// Number of scaling passes. The default is 10. Set to zero to disable scaling.
     Index scaling = c.OSQP_SCALING;
+    /// Iteration budget per solve. Defaults to 4000 and must be positive and below `Index.max`.
     Index maxIterations = c.OSQP_MAX_ITER;
+    /// Absolute convergence tolerance. Defaults to 0.001. Both tolerances must be finite and nonnegative.
     double epsAbs = c.OSQP_EPS_ABS;
+    /// Relative convergence tolerance. Defaults to 0.001. At least one tolerance must be positive.
     double epsRel = c.OSQP_EPS_REL;
-    /// Seconds. Only the native default is accepted without profiling.
+    /// Positive finite seconds, including setup on the first run and updates on later runs.
+    /// Without profiling, only the native default of 1e10 seconds is accepted.
     double timeLimit = c.OSQP_TIME_LIMIT;
 
     private ApiStatus validate() const @safe pure nothrow @nogc
@@ -82,56 +105,85 @@ private c.OSQPCscMatrix descriptor(const CscView a) nothrow @nogc
     return result;
 }
 
-/// Termination is separate from failure of the API call.
+/**
+Why OSQP stopped. An inaccurate status means that OSQP met the corresponding
+test with tolerances relaxed by a factor of ten. Decide whether that accuracy
+is sufficient before using the result.
+*/
 enum SolveStatus : Index
 {
+    /// No outcome is available. This is the initial state of `SolveInfo`.
     unsolved = c.OSQP_UNSOLVED,
+    /// The iterate meets the requested convergence criteria.
     solved = c.OSQP_SOLVED,
+    /// The iterate meets the relaxed convergence criteria.
     solvedInaccurate = c.OSQP_SOLVED_INACCURATE,
+    /// The constraints have no common feasible point. Inspect the primal certificate.
     primalInfeasible = c.OSQP_PRIMAL_INFEASIBLE,
+    /// The primal infeasibility certificate meets the relaxed test.
     primalInfeasibleInaccurate = c.OSQP_PRIMAL_INFEASIBLE_INACCURATE,
+    /// The dual is infeasible. The dual certificate gives a direction of descent.
     dualInfeasible = c.OSQP_DUAL_INFEASIBLE,
+    /// The dual infeasibility certificate meets the relaxed test.
     dualInfeasibleInaccurate = c.OSQP_DUAL_INFEASIBLE_INACCURATE,
+    /// OSQP exhausted the iteration budget. The last iterate may be infeasible.
     maxIterations = c.OSQP_MAX_ITER_REACHED,
+    /// OSQP exhausted the time budget. The last iterate may be infeasible.
     timeLimit = c.OSQP_TIME_LIMIT_REACHED,
+    /// Residuals diverged. Check convexity and scaling. No solution vectors are available.
     nonConvex = c.OSQP_NON_CVX,
     /// Native status. OSQP 1.0.0 returns an API error on interruption.
     interrupted = c.OSQP_SIGINT
 }
 
+/// Outcome of the optional refinement step, reported separately from `SolveStatus`.
 enum PolishStatus : Index
 {
+    /// Polishing was disabled or skipped for this outcome.
     notPerformed = c.OSQP_POLISH_NOT_PERFORMED,
+    /// OSQP accepted the refined solution.
     success = c.OSQP_POLISH_SUCCESS,
+    /// Refinement did not improve the result enough to replace the original iterate.
     failed = c.OSQP_POLISH_FAILED,
+    /// OSQP could not solve the polishing system. A native call failure takes the API error path.
     linearSystemError = c.OSQP_POLISH_LINSYS_ERROR,
+    /// No constraints appeared active at the solution, so refinement was unnecessary.
     noActiveSet = c.OSQP_POLISH_NO_ACTIVE_SET_FOUND
 }
 
 /// Scalar diagnostics, independent of solver lifetime.
 struct SolveInfo
 {
+    /// Reason the solve ended. Check this before using any vector or the objective.
     SolveStatus status;
+    /// Result of refinement for this solve, if attempted.
     PolishStatus polishing;
     /// Native count. A time limit can stop on the first step and report zero.
     Index iterations;
-    /// Native objective, or NaN for nonconvex termination.
+    /// Objective at the returned iterate. OSQP reports `infinity` for primal
+    /// infeasibility and `-infinity` for dual infeasibility. Nonconvex termination yields NaN.
     double objective;
-    double primalResidual, dualResidual;
+    /// Infinity norm of the primal residual Ax minus OSQP's auxiliary variable z.
+    double primalResidual;
+    /// Infinity norm of the stationarity residual `P x + q + A' y`.
+    double dualResidual;
 
+    /// Whether the output contains a primal infeasibility certificate, including an inaccurate one.
     bool hasPrimalCertificate() const @safe pure nothrow @nogc
     {
         return status == SolveStatus.primalInfeasible ||
             status == SolveStatus.primalInfeasibleInaccurate;
     }
 
+    /// Whether the output contains a dual infeasibility certificate, including an inaccurate one.
     bool hasDualCertificate() const @safe pure nothrow @nogc
     {
         return status == SolveStatus.dualInfeasible ||
             status == SolveStatus.dualInfeasibleInaccurate;
     }
 
-    /// Includes the final iterate on a time or iteration limit.
+    /// True for both solved statuses and for time or iteration limits.
+    /// A limit can leave an iterate that violates the constraints.
     bool hasIterate() const @safe pure nothrow @nogc
     {
         return status == SolveStatus.solved || status == SolveStatus.solvedInaccurate ||
@@ -139,22 +191,52 @@ struct SolveInfo
     }
 }
 
-/// GC-owned snapshot. Only the vectors applicable to this status are populated.
+/**
+A snapshot of one solve. Its GC-owned arrays survive later solves, updates
+and workspace destruction. Copying the struct shares those arrays. Use
+`.dup` on a slice if you need a separate mutable copy.
+
+Only the vectors associated with the current status are populated.
+*/
 struct SolveResult
 {
+    /// Diagnostics. The alias also lets you write `result.status` or `result.hasIterate`.
     SolveInfo info;
     alias info this;
-    double[] x, y;
-    double[] primalCertificate, dualCertificate;
+    /// Primal iterate, one value per variable when `hasIterate` is true.
+    double[] x;
+    /// Dual iterate, one multiplier per constraint row. Empty for unconstrained problems.
+    double[] y;
+    /// Evidence of incompatible constraints, one entry per row when `hasPrimalCertificate` is true.
+    double[] primalCertificate;
+    /// Descent direction, one entry per variable when `hasDualCertificate` is true.
+    double[] dualCertificate;
 }
 
-/// Solve once and release all native resources before returning.
+/**
+Solve one problem and release the native workspace before returning.
+
+Params:
+    problem = Borrowed matrices, linear cost and bounds.
+    settings = Options for this solve. Omit to use native defaults.
+Returns: A snapshot with diagnostics and any applicable vectors.
+Throws: `OsqpException` if validation, setup or the native solve fails.
+*/
 SolveResult solve(scope const Problem problem, Settings settings = Settings.init) @safe
 {
     auto solver = Solver(problem, settings);
     return solver.solve();
 }
 
+/**
+Solve once without throwing. The output vectors use the D garbage collector.
+
+Params:
+    problem = Problem data borrowed for this call.
+    result = Owned snapshot on success, reset to `SolveResult.init` on failure.
+    settings = Options for this solve.
+Returns: The API status. When `ok` is true, inspect `result.status`.
+*/
 ApiStatus trySolve(scope const Problem problem, out SolveResult result,
     Settings settings = Settings.init) @safe nothrow
 {
@@ -164,7 +246,19 @@ ApiStatus trySolve(scope const Problem problem, out SolveResult result,
     return solver.trySolve(result);
 }
 
-/// Solve once using caller storage. The vectors follow Solver.solveInto.
+/**
+Solve once into two nonoverlapping slices. An iterate fills both buffers.
+Primal infeasibility writes a certificate only to `y`, dual infeasibility
+only to `x`. Nonconvex termination leaves both buffers untouched.
+
+Params:
+    problem = Problem data borrowed for this call.
+    x = Output buffer of length `problem.q.length`.
+    y = Output buffer of length `problem.lower.length`. Use null for zero constraints.
+    settings = Options for this solve.
+Returns: Diagnostics for the current solve.
+Throws: `OsqpException` on invalid input, setup failure or native solve failure.
+*/
 SolveInfo solveInto(scope const Problem problem, scope double[] x, scope double[] y,
     Settings settings = Settings.init) @safe
 {
@@ -173,7 +267,20 @@ SolveInfo solveInto(scope const Problem problem, scope double[] x, scope double[
     return info;
 }
 
-/// Use stack or preallocated arrays without D GC allocation, including setup.
+/**
+Solve once using caller storage without exceptions or D GC allocation.
+OSQP still allocates and releases a native workspace on every call.
+
+Params:
+    problem = Problem data borrowed for this call.
+    x = Primal iterate or dual infeasibility certificate, one entry per variable.
+    y = Dual iterate or primal infeasibility certificate, one entry per constraint.
+        This buffer must not overlap x.
+    info = Diagnostics on success, reset to `SolveInfo.init` on failure.
+    settings = Options for this solve.
+Returns: The API status. Failure leaves both buffers untouched. On success
+    follow the output rules of $(LINK2 #Solver.solveInto, Solver.solveInto).
+*/
 ApiStatus trySolveInto(scope const Problem problem, scope double[] x, scope double[] y,
     out SolveInfo info, Settings settings = Settings.init) @safe nothrow @nogc
 {
@@ -183,19 +290,44 @@ ApiStatus trySolveInto(scope const Problem problem, scope double[] x, scope doub
     return solver.trySolveInto(x, y, info);
 }
 
-/// Single owner. Move with std.algorithm.mutation.move. Default state is closed.
+/**
+Own one native OSQP workspace and reuse it across solves.
+
+Construct a solver with a problem or call `trySetup` on a closed solver.
+A local variable releases its workspace on scope exit. You can also call
+`close` explicitly. Transfer ownership with `std.algorithm.mutation.move`.
+The source is closed after the move.
+
+Updates and starts copy their inputs during the call. Validation errors
+leave an open workspace usable. If a native data update or solve fails,
+the solver closes because its factorization may have changed. Call
+`trySetup` with the desired problem to start over.
+
+Serialize access to each solver. If OSQP installs an interrupt handler,
+serialize solves across all instances in the process.
+*/
 struct Solver
 {
+    /// Copying is disabled because the workspace has a single owner.
     @disable this(this);
     private c.OSQPSolver* handle;
     private size_t n, m;
     private size_t pCount, aCount;
 
+    /**
+    Validate the problem and create the native workspace.
+
+    Params:
+        problem = Matrices, cost and bounds. OSQP copies them during setup.
+        settings = Options for this workspace. Omit to use native defaults.
+    Throws: `OsqpException` on invalid input, version mismatch or native setup failure.
+    */
     this(scope const Problem problem, Settings settings = Settings.init) @safe
     {
         trySetup(problem, settings).check();
     }
 
+    /// True when this solver owns a workspace and can accept updates or solve calls.
     bool isOpen() const @safe nothrow @nogc { return handle !is null; }
 
     /// Required length of the primal buffer, or zero when closed.
@@ -204,7 +336,17 @@ struct Solver
     /// Required length of the dual buffer, or zero when closed.
     size_t constraintCount() const @safe pure nothrow @nogc { return m; }
 
-    /// Initialize a closed solver. Inputs only need to live through this call.
+    /**
+    Initialize a default-constructed, closed or moved-from solver. OSQP
+    allocates native memory and copies the input during this call.
+
+    Params:
+        problem = Borrowed data for the new workspace.
+        settings = Options for the new workspace.
+    Returns: Success if ready to solve. Calling this on an open solver
+        returns an error and preserves the existing workspace. A failed
+        setup on a closed solver leaves it closed.
+    */
     ApiStatus trySetup(scope const Problem problem, Settings settings = Settings.init)
         @trusted nothrow @nogc
     {
@@ -235,12 +377,20 @@ struct Solver
         return ApiStatus.init;
     }
 
-    /// Replace the entire linear cost without rebuilding the workspace.
+    /**
+    Replace the linear cost without rebuilding the workspace.
+
+    Params:
+        q = One finite coefficient per variable.
+    Throws: `OsqpException` for a closed solver, invalid cost or failed native update.
+    */
     void updateCost(scope const(double)[] q) @safe
     {
         tryUpdateCost(q).check();
     }
 
+    /// Replace all `variableCount` finite entries of the linear cost and return the API status.
+    /// A native update error closes the solver.
     ApiStatus tryUpdateCost(scope const(double)[] q) @trusted nothrow @nogc
     {
         if (!isOpen) return ApiStatus("Solver is closed");
@@ -248,12 +398,23 @@ struct Solver
         return updated(native!(c.osqp_update_data_vec)(handle, q.ptr, null, null));
     }
 
-    /// Replace both bounds together so ordering can be checked before the call.
+    /**
+    Replace the bounds of every constraint. To change one side, pass the
+    current values of the other side again. Each lower bound must be at
+    most its upper bound.
+
+    Params:
+        lower = One value per row. Use `-infinity` for a missing lower bound.
+        upper = One value per row. Use `infinity` for a missing upper bound.
+    Throws: `OsqpException` for a closed solver, invalid bounds or failed native update.
+    */
     void updateBounds(scope const(double)[] lower, scope const(double)[] upper) @safe
     {
         tryUpdateBounds(lower, upper).check();
     }
 
+    /// Apply the same checks as `updateBounds` and return the API status.
+    /// Both slices must have length `constraintCount`. A native update error closes the solver.
     ApiStatus tryUpdateBounds(scope const(double)[] lower, scope const(double)[] upper)
         @trusted nothrow @nogc
     {
@@ -263,13 +424,24 @@ struct Solver
         return updated(native!(c.osqp_update_data_vec)(handle, null, lower.ptr, upper.ptr));
     }
 
-    /// Replace all P and A coefficients in their original CSC order.
-    /// The pattern stays fixed and P must remain positive semidefinite.
+    /**
+    Replace all stored coefficients in the original CSC order. Supply both
+    arrays even if only one changed. A stored entry may become zero or vice
+    versa. Adding or removing an entry requires a new setup.
+
+    Params:
+        pValues = Finite values for the upper triangle of P, in the original
+            positions. P must remain positive semidefinite.
+        aValues = Finite values for all stored entries of A, in the original positions.
+    Throws: `OsqpException` for a closed solver, invalid values or failed refactorization.
+    */
     void updateMatrices(scope const(double)[] pValues, scope const(double)[] aValues) @safe
     {
         tryUpdateMatrices(pValues, aValues).check();
     }
 
+    /// Replace both value arrays as in `updateMatrices` and return the API status.
+    /// Each length must match the original stored entry count. Native failure closes the solver.
     ApiStatus tryUpdateMatrices(scope const(double)[] pValues, scope const(double)[] aValues)
         @trusted nothrow @nogc
     {
@@ -290,12 +462,24 @@ struct Solver
         return ApiStatus("OSQP update failed and the workspace was closed", code);
     }
 
-    /// Supply a primal start, a dual start, or both. Enables native warm starting.
+    /**
+    Set one or both starting iterates and enable warm starting. An empty
+    slice keeps the corresponding iterate. Pass `warmStart(null, y)` to
+    supply only the dual iterate.
+
+    Params:
+        x = One finite value per variable, or an empty slice.
+        y = One finite value per constraint, or an empty slice.
+    Throws: `OsqpException` for a closed solver, two empty inputs, an invalid
+        iterate or a failed native call.
+    */
     void warmStart(scope const(double)[] x, scope const(double)[] y = null) @safe
     {
         tryWarmStart(x, y).check();
     }
 
+    /// Set the starting iterates as in `warmStart` and return the API status.
+    /// Supply at least one nonempty slice. Both slices may be reused immediately.
     ApiStatus tryWarmStart(scope const(double)[] x, scope const(double)[] y = null)
         @trusted nothrow @nogc
     {
@@ -310,12 +494,14 @@ struct Solver
         return ApiStatus.init;
     }
 
-    /// Reset iterates to zero without changing the warm-start setting.
+    /// Reset the iterates to zero while preserving the problem and warm-start setting.
+    /// Throws: `OsqpException` if the solver is closed.
     void coldStart() @safe
     {
         tryColdStart().check();
     }
 
+    /// Zero the iterates as in `coldStart`. Return an API error if closed.
     ApiStatus tryColdStart() @trusted nothrow @nogc
     {
         if (!isOpen) return ApiStatus("Solver is closed");
@@ -356,7 +542,12 @@ struct Solver
         return ApiStatus.init;
     }
 
-    /// Solve into independent storage. A native solve error closes the workspace.
+    /**
+    Solve the current problem and copy its output into GC-owned arrays.
+
+    Returns: A snapshot that remains valid after updates, later solves and cleanup.
+    Throws: `OsqpException` if the solver is closed or the native solve fails.
+    */
     SolveResult solve() @safe
     {
         SolveResult result;
@@ -364,7 +555,9 @@ struct Solver
         return result;
     }
 
-    /// On API failure result is empty. Check result.status on success.
+    /// Write a GC-owned snapshot to `result` and return the API status.
+    /// On failure `result` is reset to `SolveResult.init`. On success check
+    /// `result.status` to distinguish an optimum from a limit or infeasibility.
     ApiStatus trySolve(out SolveResult result) @trusted nothrow
     {
         auto status = run(result.info);
@@ -382,8 +575,22 @@ struct Solver
         return status;
     }
 
-    /// Use disjoint n- and m-element buffers. On primal infeasibility only y
-    /// receives the certificate. On dual infeasibility only x receives it.
+    /**
+    Solve into two nonoverlapping buffers. No D GC allocation is needed
+    on success. OSQP can still allocate native memory.
+
+    If `hasIterate` is true, both buffers receive the last iterate. For
+    primal infeasibility only `y` receives a certificate. For dual
+    infeasibility only `x` receives a certificate. Nonconvex termination
+    leaves both buffers untouched. Always check the returned status before
+    reading reused buffers.
+
+    Params:
+        x = Exactly `variableCount` doubles.
+        y = Exactly `constraintCount` doubles. Use null for zero constraints.
+    Returns: Diagnostics for this solve.
+    Throws: `OsqpException` for a closed solver, invalid buffers or a failed native solve.
+    */
     SolveInfo solveInto(scope double[] x, scope double[] y) @safe
     {
         SolveInfo info;
@@ -391,7 +598,16 @@ struct Solver
         return info;
     }
 
-    /// On API failure leave both buffers untouched and reset info.
+    /**
+    Solve into caller storage without exceptions or D GC allocation.
+
+    Params:
+        x = Buffer of length `variableCount`.
+        y = Buffer of length `constraintCount` that does not overlap x.
+        info = Diagnostics on success, reset to `SolveInfo.init` on failure.
+    Returns: The API status. Failure leaves both buffers untouched. On success
+        use `info.status` and the output rules of $(LINK2 #Solver.solveInto, solveInto).
+    */
     ApiStatus trySolveInto(scope double[] x, scope double[] y, out SolveInfo info)
         @trusted nothrow @nogc
     {
@@ -414,7 +630,8 @@ struct Solver
         return status;
     }
 
-    /// Release the workspace immediately. Safe to repeat.
+    /// Release native storage and reset both counts to zero. Repeated calls are safe.
+    /// Previously returned snapshots and caller buffers keep their values.
     void close() scope @trusted nothrow @nogc
     {
         if (handle) native!(c.osqp_cleanup)(handle);
@@ -422,7 +639,24 @@ struct Solver
         n = m = pCount = aCount = 0;
     }
 
+    /// Release any workspace still owned at scope exit.
     ~this() scope @safe nothrow @nogc { close(); }
+}
+
+/// Solve twice with the same workspace and keep the first solution.
+@safe unittest
+{
+    import std.math : abs;
+    auto p = Problem.unconstrained(CscView.diagonal([2]), [-4]);
+    Settings settings;
+    settings.verbose = false;
+    auto solver = Solver(p, settings);
+    auto first = solver.solve();
+    solver.updateCost([-6]);
+    auto second = solver.solve();
+    solver.close();
+    assert(first.status == SolveStatus.solved && abs(first.x[0] - 2) < 0.001);
+    assert(second.status == SolveStatus.solved && abs(second.x[0] - 3) < 0.001);
 }
 
 @safe unittest
