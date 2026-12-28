@@ -1,4 +1,11 @@
-/// Borrowed, zero-based compressed sparse column data.
+/**
+Describe a quadratic program with zero-based compressed sparse column (CSC)
+matrices and D slices.
+
+Constructing a view or a problem leaves the input data in place. Keep its
+arrays alive and unchanged while the solver reads them. Setup validates
+the problem and copies it into native storage.
+*/
 module osqpd.matrix;
 
 import c = osqpd.raw;
@@ -8,12 +15,12 @@ static assert(is(c.OSQPFloat == double), "osqpd requires double-precision OSQP")
 static assert(is(c.OSQPInt == int) || is(c.OSQPInt == long));
 static assert(c.OSQPSettings.alignof >= double.alignof, "Use unpacked OSQP settings");
 
-/// Index type from the installed osqp_configure.h.
+/// Use this signed type for offsets and row indices. Its width follows the installed OSQP build.
 alias Index = c.OSQPInt;
-/// Use -infinity for absent lower bounds and infinity for absent upper bounds.
+/// OSQP's finite sentinel. Use `-infinity` for a missing lower bound and `infinity` for a missing upper bound.
 enum double infinity = c.OSQP_INFTY;
 
-/// API failure, distinct from a mathematical outcome such as infeasibility.
+/// An invalid argument, a closed solver or a native call failure. Infeasibility is a solve status.
 final class OsqpException : Exception
 {
     /// Zero for a wrapper check, otherwise the native return code.
@@ -26,30 +33,60 @@ final class OsqpException : Exception
     }
 }
 
-/// Nonthrowing API result. Success has no diagnostic.
+/**
+Outcome of a wrapper or native call. `ApiStatus.init` means success.
+
+Check `ok` before reading any output. A successful solve call can still
+report infeasibility or a limit through `SolveInfo.status`.
+*/
 struct ApiStatus
 {
+    /// Description of the failure, or null on success.
     string message;
+    /// Return code from OSQP. Zero on success and for errors detected in D.
     Index nativeCode;
 
+    /// Whether the call succeeded.
     bool ok() const @safe pure nothrow @nogc { return message is null && nativeCode == 0; }
 
-    /// Throw on API failure.
+    /// Throw `OsqpException` with this message and native code if the call failed.
     void check() const @safe
     {
         if (!ok) throw new OsqpException(message, nativeCode);
     }
 }
 
-/// A view borrows all three slices. Row indices must increase within each column.
+/**
+A sparse matrix stored one column at a time. The view borrows its three
+slices. Copying the view shares the same storage.
+
+For column j, read `indices` and `values` from `offsets[j]` up to, but
+excluding, `offsets[j + 1]`. Equal offsets describe an empty column.
+Use `validate` to check a view before setup.
+*/
 struct CscView
 {
-    size_t rows, cols;
-    const(Index)[] offsets, indices;
+    /// Row count, including empty rows.
+    size_t rows;
+    /// Column count, including empty columns.
+    size_t cols;
+    /// Nondecreasing column offsets. Supply `cols + 1` entries from zero to `values.length`.
+    const(Index)[] offsets;
+    /// Zero-based row numbers in strictly increasing order within each column.
+    const(Index)[] indices;
+    /// One finite coefficient per row index. Explicit zeros occupy storage.
     const(double)[] values;
 
-    /// Infer the number of columns. As with the aggregate constructor,
-    /// validate the borrowed arrays at setup or explicitly with validate().
+    /**
+    Infer the column count from the offsets without copying or allocating.
+
+    Params:
+        rows = Number of rows in the matrix.
+        offsets = Start of each column followed by the total entry count.
+        indices = Row numbers in column order.
+        values = Coefficients in the same order as the row numbers.
+    Returns: A borrowed view. Validation takes place at setup or on request.
+    */
     static CscView fromColumns(size_t rows, return scope const(Index)[] offsets,
         return scope const(Index)[] indices, return scope const(double)[] values)
         @safe pure nothrow @nogc
@@ -58,8 +95,15 @@ struct CscView
         return CscView(rows, cols, offsets, indices, values);
     }
 
-    /// Borrow the diagonal, keeping explicit zeros for later value updates.
-    /// One GC array supplies both offsets and row indices.
+    /**
+    Build a square diagonal view. One GC array supplies both offsets and
+    row numbers. Keeping zeros lets you change those entries later.
+
+    Params:
+        values = Borrowed diagonal entries from top left to bottom right.
+    Returns: A square view with one stored entry per column.
+    Throws: `OsqpException` if the dimension exceeds the native index range.
+    */
     static CscView diagonal(return scope const(double)[] values) @safe
     {
         const n = values.length;
@@ -70,6 +114,14 @@ struct CscView
         return CscView(n, n, offsets, offsets[0 .. n], values);
     }
 
+    /**
+    Check dimensions, offsets, row order, entry counts and finite coefficients.
+
+    Params:
+        upper = Set to true for P to reject entries below the diagonal,
+            including explicit zeros.
+    Returns: Success or a description of the first invalid entry or dimension.
+    */
     ApiStatus validate(bool upper = false) const scope @safe pure nothrow @nogc
     {
         if (rows > Index.max || cols >= Index.max || values.length > Index.max ||
@@ -102,6 +154,14 @@ struct CscView
     }
 }
 
+/// Store the upper triangle of the symmetric matrix [[4, 1], [1, 2]].
+@safe unittest
+{
+    auto p = CscView.fromColumns(2, [0, 1, 3], [0, 0, 1], [4, 1, 2]);
+    assert(p.validate(true).ok);
+    assert(p.values[p.offsets[1] .. p.offsets[2]] == [1, 2]);
+}
+
 // Check signed intermediate expressions before narrowing or adding counts.
 private bool fitsWorkspace(ulong n, ulong m, ulong p, ulong a) @safe pure nothrow @nogc
 {
@@ -131,15 +191,36 @@ private bool fitsOrdering(ulong dimension, ulong offDiagonal) @safe pure nothrow
     return nzaat + nzaat / 5 < amdLimit - 7 * dimension;
 }
 
-/// Minimize 0.5 x' P x + q' x subject to lower <= A x <= upper.
+/**
+Minimize `0.5 * x' P x + q' x` subject to `lower <= A x <= upper`.
+
+There are n variables and m constraint rows. The slices are borrowed.
+Set both bounds of a row to the same finite value for an equality.
+Use the module's finite `infinity` sentinel for one-sided constraints.
+*/
 struct Problem
 {
+    /// Upper triangle of the symmetric positive semidefinite n by n cost matrix.
     CscView P;
+    /// Linear cost, one finite coefficient per variable. Its length n must be positive.
     const(double)[] q;
+    /// Full m by n constraint matrix. Each row defines one linear expression.
     CscView A;
-    const(double)[] lower, upper;
+    /// One lower bound per row. Use `-infinity` for no lower bound.
+    const(double)[] lower;
+    /// One upper bound per row. Use `infinity` for no upper bound.
+    const(double)[] upper;
 
-    /// Borrow P and q and allocate the zero-row matrix's offsets on the GC.
+    /**
+    Describe an objective with no constraints. This allocates one GC array
+    of zero offsets for the empty constraint matrix.
+
+    Params:
+        P = Borrowed upper triangle of the quadratic cost.
+        q = Borrowed linear cost.
+    Returns: A problem with zero constraint rows and empty bounds.
+    Throws: `OsqpException` if the offset count exceeds the native index range.
+    */
     static Problem unconstrained(return scope CscView P, return scope const(double)[] q)
         @safe
     {
@@ -149,6 +230,13 @@ struct Problem
         return Problem(P, q, A, null, null);
     }
 
+    /**
+    Check the matrix structure, dimensions, workspace sizes, linear cost and
+    bounds. Each lower bound must be at most its upper bound. IEEE infinities
+    and NaNs are invalid. The caller must ensure that P is positive semidefinite.
+
+    Returns: Success or the first validation error. Setup runs these checks automatically.
+    */
     ApiStatus validate() const scope @safe pure nothrow @nogc
     {
         const n = q.length, m = lower.length;
