@@ -221,6 +221,7 @@ The [native interface notes](docs/native.md) cover ImportC, ABI checks,
 allocation and the limitations of the supported backend. Use
 `import osqpd.raw;` for the [OSQP C API](https://osqp.org/docs/interfaces/C.html).
 The [benchmarks](benchmarks/README.md) compare timing and allocation with C.
+The [0.1.0 release plan](docs/0.1.0.md) includes native sanitizer checks.
 
 ## License
 

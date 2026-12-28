@@ -110,6 +110,11 @@ and [solution storage](https://github.com/osqp/osqp/blob/v1.0.0/src/auxil.c).
 - Data updates copy new inputs. A native refactorization can fail after
   a matrix or bounds update has already taken effect. The owner closes
   on native update failure. Wrapper rejection occurs before mutation.
+- Call `solver.updateBounds(newLower, currentUpper)` to change only the
+  lower bounds. Passing both sides lets D check their ordering without
+  holding two extra vectors. Native validation and a failed refactorization
+  can both return 1 in this backend, so the return code alone cannot tell
+  the wrapper whether the old workspace is safe to reuse.
 - Version 1.0.0 checks for an iteration limit only from the unsolved state.
   A previous solve followed by a cold start can otherwise leave a stale
   solved status. If the last status is still set, the wrapper issues a
