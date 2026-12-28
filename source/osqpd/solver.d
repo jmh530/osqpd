@@ -147,6 +147,25 @@ ApiStatus trySolve(scope const Problem problem, out SolveResult result,
     return solver.trySolve(result);
 }
 
+/// Solve once using caller storage. The vectors follow Solver.solveInto.
+SolveInfo solveInto(scope const Problem problem, scope double[] x, scope double[] y,
+    Settings settings = Settings.init) @safe
+{
+    SolveInfo info;
+    trySolveInto(problem, x, y, info, settings).check();
+    return info;
+}
+
+/// Use stack or preallocated arrays without D GC allocation, including setup.
+ApiStatus trySolveInto(scope const Problem problem, scope double[] x, scope double[] y,
+    out SolveInfo info, Settings settings = Settings.init) @safe nothrow @nogc
+{
+    Solver solver;
+    auto status = solver.trySetup(problem, settings);
+    if (!status.ok) return status;
+    return solver.trySolveInto(x, y, info);
+}
+
 /// Single owner. Move with std.algorithm.mutation.move. Default state is closed.
 struct Solver
 {
@@ -161,6 +180,12 @@ struct Solver
     }
 
     bool isOpen() const @safe nothrow @nogc { return handle !is null; }
+
+    /// Required length of the primal buffer, or zero when closed.
+    size_t variableCount() const @safe pure nothrow @nogc { return n; }
+
+    /// Required length of the dual buffer, or zero when closed.
+    size_t constraintCount() const @safe pure nothrow @nogc { return m; }
 
     /// Initialize a closed solver. Inputs only need to live through this call.
     ApiStatus trySetup(scope const Problem problem, Settings settings = Settings.init)

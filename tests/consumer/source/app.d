@@ -27,6 +27,7 @@ private Solver makeSolver() @safe
 
 private void batch(ref Solver solver) @safe nothrow @nogc
 {
+    assert(solver.variableCount == 2 && solver.constraintCount == 3);
     double[2] q = [0, 1], x;
     double[3] y;
     SolveInfo info;
@@ -39,14 +40,37 @@ private void batch(ref Solver solver) @safe nothrow @nogc
     assert(abs(x[0] - .5) < 1e-6 && abs(x[1] - .5) < 1e-6);
 }
 
+private void oneShot() @safe nothrow @nogc
+{
+    Index[2] offsets = [0, 1], empty = [0, 0];
+    Index[1] row = [0];
+    double[1] p = [2], q = [-4], x;
+    auto problem = Problem(CscView.fromColumns(1, offsets[], row[], p[]), q[],
+        CscView.fromColumns(0, empty[], null, null), null, null);
+    Settings settings;
+    settings.verbose = false;
+    SolveInfo info;
+    auto status = trySolveInto(problem, x[], null, info, settings);
+    assert(status.ok && info.status == SolveStatus.solved && abs(x[0] - 2) < .001);
+    problem.P.values = null;
+    status = trySolveInto(problem, x[], null, info, settings);
+    assert(!status.ok && info.status == SolveStatus.unsolved);
+}
+
 void main() @safe
 {
+    oneShot();
     Settings settings;
     settings.verbose = false;
     settings.epsAbs = settings.epsRel = 1e-8;
     auto free = solve(Problem.unconstrained(CscView.diagonal([2, 4]), [-4, 4]), settings);
     assert(free.status == SolveStatus.solved && !free.y.length);
     assert(abs(free.x[0] - 2) < 1e-6 && abs(free.x[1] + 1) < 1e-6);
+    double[2] x;
+    auto p = Problem.unconstrained(CscView.diagonal([2, 4]), [-4, 4]);
+    auto info = solveInto(p, x[], null, settings);
+    assert(info.status == SolveStatus.solved && x[] == free.x);
+    assertThrown!OsqpException(solveInto(p, x[0 .. 1], null, settings));
 
     SolveResult first, last;
     {
@@ -55,6 +79,7 @@ void main() @safe
         auto b = makeSolver();
         move(a, b);
         assert(!a.isOpen && b.isOpen);
+        assert(a.variableCount == 0 && a.constraintCount == 0);
         first = b.solve();
         batch(b);
         assertThrown!OsqpException(b.updateCost([1]));
@@ -63,6 +88,7 @@ void main() @safe
         last = b.solve();
         b.close();
         b.close();
+        assert(b.variableCount == 0 && b.constraintCount == 0);
         assertThrown!OsqpException(b.solve());
     }
     assert(first.status == SolveStatus.solved && abs(first.objective - 1.88) < 1e-6);
