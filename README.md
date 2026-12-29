@@ -25,6 +25,9 @@ on Windows x64 and Linux x86-64.
 [Build OSQP 1.0.0 and set the environment variables](#install-the-native-dependency).
 Keep the same shell open so the compiler and loader find that installation.
 
+Use [DUB](#use-dub) to manage the dependency or
+[build without DUB](#build-without-dub) to compile the wrapper with your application.
+
 ### Use DUB
 
 To start a new application, run these commands in a directory of your choice.
@@ -55,10 +58,45 @@ merge this entry into your project's `dub.json`.
 }
 ```
 
+### Build without DUB
+
+Save the [first example](#solve-a-problem) as `app.d` in an empty directory.
+Run the following commands from that directory to put the 0.1.0 release
+in the `osqpd` subdirectory.
+
+```sh
+git clone https://github.com/jmh530/osqpd.git
+git -C osqpd checkout --detach v0.1.0
+```
+
+Compile `app.d` and the wrapper sources together. Use `dmd` as shown or
+replace it with `ldc2`. Both compilers need `-I` to find `osqp.h` through
+ImportC and `-J` to read `osqp_configure.h` from the same installation.
+
+#### Linux shell
+
+```sh
+dmd -Iosqpd/source -I"$OSQP_INCLUDE_DIR" -J"$OSQP_INCLUDE_DIR" \
+    app.d osqpd/source/osqpd/*.d -L-losqp -of=demo
+./demo
+```
+
+#### Windows PowerShell
+
+```powershell
+$sources = (Get-ChildItem osqpd/source/osqpd/*.d).FullName
+dmd -Iosqpd/source "-I$env:OSQP_INCLUDE_DIR" "-J$env:OSQP_INCLUDE_DIR" `
+    app.d $sources "$env:OSQP_LIB_DIR\osqp.lib" "-of=demo.exe"
+.\demo.exe
+```
+
+The example prints `[0.3, 0.7]  1.88`.
+
 ### Work from a local checkout
 
-You can also clone the repository and run the [reusable solver example](example/source/app.d).
-Substitute `dmd` for `ldc2` to use DMD.
+To try the latest development version with DUB, start in a fresh directory
+and run the [reusable solver example](example/source/app.d). Substitute
+`dmd` for `ldc2` to use DMD. See [Run and test](#run-and-test) for the full suite.
 
 ```sh
 git clone https://github.com/jmh530/osqpd.git
@@ -295,8 +333,9 @@ on x86-64. Use `Index` for CSC offsets and row numbers.
 The directory in `OSQP_INCLUDE_DIR` must contain both `osqp.h` and the generated
 `osqp_configure.h`. A source-only header directory is insufficient. A version
 match alone cannot detect a different index width, packing or precision.
-A mismatch can corrupt memory. When changing installations, rebuild the
-library and applications with `dub build --force` and recheck the runtime search path.
+A mismatch can corrupt memory. When changing installations, recheck the
+runtime search path and rebuild the wrapper and your application. Use
+`dub build --force` or rerun the [direct compiler command](#build-without-dub).
 If DUB reports an invalid path containing the literal `$OSQP_INCLUDE_DIR`,
 set that variable in the shell running DUB.
 
@@ -338,8 +377,9 @@ $env:OSQP_LIB_DIR = "$prefix\lib"
 $env:PATH = "$prefix\bin;$env:PATH"
 ```
 
-DUB links `osqp.lib` on Windows and `-losqp` on POSIX. Ensure the loader
-finds the matching `osqp.dll` or `libosqp.so` when running your application.
+DUB links OSQP automatically. The direct commands pass `osqp.lib` on Windows
+and `-L-losqp` on Linux. In both cases the loader must find the matching
+`osqp.dll` or `libosqp.so` when running your application.
 For DMD 2.114.0 use MSVC 14.44. See the [Windows debug build notes](docs/native.md#windows-debug-builds).
 
 ## Run and test
