@@ -13,110 +13,12 @@ minimize    0.5 x' P x + q' x
 subject to  lower <= A x <= upper
 ```
 
-[Get started](#get-started) · [Solve a problem](#solve-a-problem) ·
-[Reuse a solver](#reuse-a-solver) · [Results and errors](#choose-how-to-receive-results-and-errors) ·
-[Install OSQP](#install-the-native-dependency) · [API reference](docs/native.md#build-the-api-reference) ·
+[Build and run](#build-and-run) · [Reuse a solver](#reuse-a-solver) ·
+[Results and errors](#results-and-errors) · [Problem data](#problem-data) ·
+[Installation guide](docs/installation.md) · [API reference](docs/native.md#build-the-api-reference) ·
 [Changelog](CHANGELOG.md)
 
-## Get started
-
-Install a D compiler. The tested versions are DMD 2.114.0 and LDC 1.43.0
-on Windows x64 and Linux x86-64.
-[Build OSQP 1.0.0 and set the environment variables](#install-the-native-dependency).
-Keep the same shell open so the compiler and loader find that installation.
-
-Use [DUB](#use-dub) to manage the dependency or
-[build without DUB](#build-without-dub) to compile the wrapper with your application.
-
-### Use DUB
-
-To start a new application, run these commands in a directory of your choice.
-
-```sh
-dub init osqpd-demo -n
-cd osqpd-demo
-dub add osqpd
-```
-
-Replace `source/app.d` with the [first example](#solve-a-problem) and run
-`dub run`. You should see `[0.3, 0.7]  1.88`.
-
-For an existing DUB project, run just this command from the project directory.
-
-```sh
-dub add osqpd
-```
-
-To select the [0.1.x series](https://code.dlang.org/packages/osqpd) by hand,
-merge this entry into your project's `dub.json`.
-
-```json
-{
-    "dependencies": {
-        "osqpd": "~>0.1.0"
-    }
-}
-```
-
-### Build without DUB
-
-Save the [first example](#solve-a-problem) as `app.d` in an empty directory.
-Run the following commands from that directory to put the 0.1.0 release
-in the `osqpd` subdirectory.
-
-```sh
-git clone https://github.com/jmh530/osqpd.git
-git -C osqpd checkout --detach v0.1.0
-```
-
-Compile `app.d` and the wrapper sources together. Use `dmd` as shown or
-replace it with `ldc2`. Both compilers need `-I` to find `osqp.h` through
-ImportC and `-J` to read `osqp_configure.h` from the same installation.
-
-#### Linux shell
-
-```sh
-dmd -Iosqpd/source -I"$OSQP_INCLUDE_DIR" -J"$OSQP_INCLUDE_DIR" \
-    app.d osqpd/source/osqpd/*.d -L-losqp -of=demo
-./demo
-```
-
-#### Windows PowerShell
-
-```powershell
-$sources = (Get-ChildItem osqpd/source/osqpd/*.d).FullName
-dmd -Iosqpd/source "-I$env:OSQP_INCLUDE_DIR" "-J$env:OSQP_INCLUDE_DIR" `
-    app.d $sources "$env:OSQP_LIB_DIR\osqp.lib" "-of=demo.exe"
-.\demo.exe
-```
-
-The example prints `[0.3, 0.7]  1.88`.
-
-### Work from a local checkout
-
-To try the latest development version with DUB, start in a fresh directory
-and run the [reusable solver example](example/source/app.d). Substitute
-`dmd` for `ldc2` to use DMD. See [Run and test](#run-and-test) for the full suite.
-
-```sh
-git clone https://github.com/jmh530/osqpd.git
-cd osqpd
-dub run --root=example --compiler=ldc2 --skip-registry=all
-```
-
-To try the development version in an application next to the checkout,
-add this path dependency to the application's `dub.json`. Adjust the path
-relative to that file if your directories differ.
-
-```json
-{
-    "dependencies": {
-        "osqpd": {"path": "../osqpd"}
-    }
-}
-```
-
-## Solve a problem
+## A first solve
 
 In the [OSQP example](https://osqp.org/docs/examples/setup-and-solve.html),
 the two variables must sum to one and each must lie between 0 and 0.7.
@@ -145,64 +47,52 @@ void main()
 }
 ```
 
-### Read the sparse matrices
+The minimum is `1.88` at `[0.3, 0.7]`. See [Problem data](#problem-data)
+for a walkthrough of the sparse matrices and bounds.
 
-`CscView.fromColumns(rows, offsets, indices, values)` describes a matrix
-in **compressed sparse column** (CSC) format. Read each column from top to
-bottom and store only the entries you need. Here is how P is stored.
+## Build and run
 
-| Column | Range in the arrays | Row indices | Values |
-| --- | --- | --- | --- |
-| 0 | `0 .. 1` | `[0]` | `[4]` |
-| 1 | `1 .. 3` | `[0, 1]` | `[1, 2]` |
+Use a D compiler with ImportC support and a working C preprocessor.
+We tested DMD 2.114.0 and LDC 1.43.0 on Windows x64 and Linux x86-64.
 
-Offsets start at zero. In `[0, 1, 3]`, the first two offsets mark the start
-of each column and the third marks the end of storage.
-The last offset must equal the length of both other arrays. Equal adjacent
-offsets represent an empty column. Row indices start at zero and must increase
-strictly within a column. Use `Index` for offset and row arrays you declare
-yourself. It follows the installed `OSQPInt` width.
+### Install the native dependency
 
-`CscView(rows, cols, offsets, indices, values)` lets you specify the column
-count explicitly. Both forms borrow the arrays without copying them.
-Call `problem.validate().check()` for an early check, or let setup validate
-the problem automatically.
+Install the **OSQP 1.0.0 shared library and matching headers** separately.
+Follow the [Windows](docs/installation.md#build-osqp-on-windows) or
+[Linux](docs/installation.md#build-osqp-on-linux) instructions. If OSQP is
+already installed, set the [Windows paths](docs/installation.md#set-windows-paths)
+or [Linux paths](docs/installation.md#set-linux-paths) in your current shell.
 
-### Describe the cost and bounds
+### Use DUB
 
-For **n** variables and **m** constraint rows, pass
-`Problem(P, q, A, lower, upper)`.
+From your application directory, add [osqpd](https://code.dlang.org/packages/osqpd).
 
-| Input | Shape | Requirements |
-| --- | --- | --- |
-| `P` | n × n | Store the upper triangle. You must ensure P is positive semidefinite. |
-| `q` | n | One linear cost per variable, with n greater than zero. |
-| `A` | m × n | Store the full constraint matrix in CSC format. |
-| `lower`, `upper` | m each | Each lower bound must be at most the corresponding upper bound. |
-
-Use equal bounds for an equality. For a missing lower or upper bound, use
-`-infinity` or `infinity` from osqpd. These are finite OSQP sentinels.
-The wrapper rejects IEEE infinities and NaNs in all problem data.
-
-For a diagonal objective with no constraints, the following code can go
-inside `main` after the settings above. The diagonal view borrows its values
-and allocates one GC array for indices and offsets. The unconstrained
-problem allocates one array of zero offsets for A.
-
-```d
-auto diagonal = CscView.diagonal([2, 4]);
-auto freeProblem = Problem.unconstrained(diagonal, [-4, 4]);
-double[2] x;
-auto info = solveInto(freeProblem, x[], null, settings);
-if (info.status == SolveStatus.solved)
-    writeln(x); // [2, -1]
+```sh
+dub add osqpd
 ```
+
+To select the 0.1.x series by hand, add `"osqpd": "~>0.1.0"` under
+`dependencies` in `dub.json`. For a [new project](docs/installation.md#use-dub),
+save the [first example](#a-first-solve) as `source/app.d` and run `dub run`.
+
+### Build without DUB
+
+Save the [first example](#a-first-solve) as `app.d` and follow the
+[direct DMD and LDC instructions](docs/installation.md#build-without-dub)
+to compile it with the wrapper sources from `v0.1.0`.
+
+### Run the repository example
+
+From an [osqpd checkout](docs/installation.md#work-from-a-local-checkout),
+run `dub run --root=example --compiler=ldc2 --skip-registry=all`. Substitute
+`dmd` for `ldc2` to use DMD. The [example](example/source/app.d) solves the
+problem above, changes the cost and then makes the bounds infeasible.
 
 ## Reuse a solver
 
 For related problems, keep one workspace and update its data. In the
-first example, replace the lines from `auto result = solve(...)` to the
-end of the function body with the following code.
+[first example](#a-first-solve), replace the rest of the function body
+starting at `auto result = solve(...)` with the following code.
 
 ```d
 auto solver = Solver(problem, settings);
@@ -242,7 +132,7 @@ Serialize calls on each solver. With native interrupt handling enabled,
 serialize solves across **all** instances in the process because OSQP
 changes the process-wide Ctrl+C handler.
 
-## Choose how to receive results and errors
+## Results and errors
 
 | Output | Throws `OsqpException` on API failure | Returns `ApiStatus` |
 | --- | --- | --- |
@@ -251,8 +141,8 @@ changes the process-wide Ctrl+C handler.
 
 The same four functions work without an open solver. Pass `problem` first
 and optional `settings` last. Each call creates and releases a native
-workspace. To handle errors explicitly in the first example, replace the
-solve and output lines with this code.
+workspace. To handle errors explicitly in the [first example](#a-first-solve),
+replace the solve and output lines with this code.
 
 ```d
 double[2] primal;
@@ -323,92 +213,66 @@ time in the first solve's budget and update time in later solves. If time
 runs out on the first step, OSQP can return an iterate with zero reported
 iterations.
 
-## Install the native dependency
+## Problem data
 
-Use a standard non-embedded build with the built-in CPU backend, double precision,
-unpacked settings and the shared library. Both 32- and 64-bit **indices** work
-on x86-64. Use `Index` for CSC offsets and row numbers.
+### Read the sparse matrices
 
-**Keep the headers, import library and loaded shared library from one build.**
-The directory in `OSQP_INCLUDE_DIR` must contain both `osqp.h` and the generated
-`osqp_configure.h`. A source-only header directory is insufficient. A version
-match alone cannot detect a different index width, packing or precision.
-A mismatch can corrupt memory. When changing installations, recheck the
-runtime search path and rebuild the wrapper and your application. Use
-`dub build --force` or rerun the [direct compiler command](#build-without-dub).
-If DUB reports an invalid path containing the literal `$OSQP_INCLUDE_DIR`,
-set that variable in the shell running DUB.
+`CscView.fromColumns(rows, offsets, indices, values)` describes a matrix
+in **compressed sparse column** (CSC) format. Read each column from top to
+bottom and store only the entries you need. In the [first example](#a-first-solve),
+P has three stored entries.
 
-The commands below run outside the wrapper checkout and require Git, CMake
-and a native toolchain. CMake fetches QDLDL. Set `OSQP_USE_LONG=OFF` for
-32-bit indices and use a fresh build directory and prefix for each variant.
+| Column | Range in the arrays | Row indices | Values |
+| --- | --- | --- | --- |
+| 0 | `0 .. 1` | `[0]` | `[4]` |
+| 1 | `1 .. 3` | `[0, 1]` | `[1, 2]` |
 
-### Linux
+Offsets start at zero. In `[0, 1, 3]`, the first two offsets mark the start
+of each column and the third marks the end of storage.
+The last offset must equal the length of both other arrays. Equal adjacent
+offsets represent an empty column. Row indices start at zero and must increase
+strictly within a column. Use `Index` for offset and row arrays you declare
+yourself. It follows the installed `OSQPInt` width.
 
-```sh
-prefix="$HOME/.local/osqp-1.0.0"
-git clone --depth 1 --branch v1.0.0 https://github.com/osqp/osqp.git
-cmake -S osqp -B osqp-build -DCMAKE_INSTALL_PREFIX="$prefix" \
-    -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release -DOSQP_USE_LONG=ON \
-    -DOSQP_BUILD_STATIC_LIB=OFF -DOSQP_BUILD_DEMO_EXE=OFF
-cmake --build osqp-build --target install --parallel
-export OSQP_INCLUDE_DIR="$prefix/include/osqp"
-export LIBRARY_PATH="$prefix/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
-export LD_LIBRARY_PATH="$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+`CscView(rows, cols, offsets, indices, values)` lets you specify the column
+count explicitly. Both forms borrow the arrays without copying them.
+Call `problem.validate().check()` for an early check, or let setup validate
+the problem automatically.
+
+### Describe the cost and bounds
+
+For **n** variables and **m** constraint rows, pass
+`Problem(P, q, A, lower, upper)`.
+
+| Input | Shape | Requirements |
+| --- | --- | --- |
+| `P` | n × n | Store the upper triangle. You must ensure P is positive semidefinite. |
+| `q` | n | One linear cost per variable, with n greater than zero. |
+| `A` | m × n | Store the full constraint matrix in CSC format. |
+| `lower`, `upper` | m each | Each lower bound must be at most the corresponding upper bound. |
+
+Use equal bounds for an equality. For a missing lower or upper bound, use
+`-infinity` or `infinity` from osqpd. These are finite OSQP sentinels.
+The wrapper rejects IEEE infinities and NaNs in all problem data.
+
+For a diagonal objective with no constraints, insert this code after defining
+`settings` in the [first example](#a-first-solve). The diagonal view borrows
+its values and allocates one GC array for indices and offsets. The
+unconstrained problem allocates one array of zero offsets for A.
+
+```d
+auto diagonal = CscView.diagonal([2, 4]);
+auto freeProblem = Problem.unconstrained(diagonal, [-4, 4]);
+double[2] x;
+auto info = solveInto(freeProblem, x[], null, settings);
+if (info.status == SolveStatus.solved)
+    writeln(x); // [2, -1]
 ```
 
-### Windows
+## Guides and API reference
 
-Use an x64 Visual Studio developer PowerShell. Check that `cmake --help`
-lists the Visual Studio 17 2022 generator. If it is missing, use
-`Get-Command cmake -All` to check for a conflicting installation such as
-Rtools. Visual Studio's C++ CMake tools include a compatible executable.
-
-```powershell
-$prefix = "$HOME\osqp-1.0.0"
-git clone --depth 1 --branch v1.0.0 https://github.com/osqp/osqp.git
-cmake -S osqp -B osqp-build -G "Visual Studio 17 2022" -A x64 `
-    "-DCMAKE_INSTALL_PREFIX=$prefix" -DCMAKE_INSTALL_LIBDIR=lib `
-    -DOSQP_USE_LONG=ON -DOSQP_BUILD_STATIC_LIB=OFF -DOSQP_BUILD_DEMO_EXE=OFF
-cmake --build osqp-build --config Release --parallel
-cmake --install osqp-build --config Release
-$env:OSQP_INCLUDE_DIR = "$prefix\include\osqp"
-$env:OSQP_LIB_DIR = "$prefix\lib"
-$env:PATH = "$prefix\bin;$env:PATH"
-```
-
-DUB links OSQP automatically. The direct commands pass `osqp.lib` on Windows
-and `-L-losqp` on Linux. In both cases the loader must find the matching
-`osqp.dll` or `libosqp.so` when running your application.
-For DMD 2.114.0 use MSVC 14.44. See the [Windows debug build notes](docs/native.md#windows-debug-builds).
-
-## Run and test
-
-From the osqpd checkout, in the same environment as the native installation,
-run either the individual DUB commands or the complete checks.
-
-```sh
-dub test --compiler=ldc2 --skip-registry=all
-dub run --root=tests/numerical --compiler=ldc2 --skip-registry=all
-dub run --root=example --compiler=ldc2 --skip-registry=all
-dub run --root=example/buffers --compiler=ldc2 --skip-registry=all
-dub run --root=tests/consumer --compiler=ldc2 --skip-registry=all
-```
-
-```sh
-python3 tests/run.py dmd
-python3 tests/run.py ldc2
-```
-
-On Windows use `python` in an x64 developer shell. The Python 3 runner
-compares the C and D probes and checks lifetime annotations with DIP1000.
-It runs the unit, numerical and ownership tests, executes both examples
-and builds a fresh consumer outside the repository. Two negative tests
-intentionally trigger OSQP diagnostics about a nonconvex setup and a
-non-quasidefinite update. Check the test process exit status.
-
-## Reference and verification
-
+- [Installation and troubleshooting](docs/installation.md) covers native setup, DUB and direct builds.
+- [Run the tests](docs/installation.md#run-and-test) to compare C and D results and check a downstream application.
 - [Build the Ddoc API reference](docs/native.md#build-the-api-reference) for settings, method signatures and examples.
 - [Native interface notes](docs/native.md) explain ImportC, ABI checks and ownership.
   Use `import osqpd.raw;` to access the [OSQP C API](https://osqp.org/docs/interfaces/C.html).
