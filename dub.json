@@ -1,7 +1,9 @@
 {
     "name": "osqpd",
-    "description": "A D interface to the native OSQP quadratic programming solver",
+    "description": "Convex quadratic programming in D with OSQP 1.0.0, reusable solvers and caller-provided output buffers",
+    "homepage": "https://github.com/jmh530/osqpd",
     "authors": ["John Michael Hall"],
+    "copyright": "Copyright (c) 2026 John Michael Hall",
     "license": "MIT",
     "targetType": "library",
     "importPaths": ["source", "$OSQP_INCLUDE_DIR"],
