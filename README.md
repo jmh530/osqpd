@@ -20,17 +20,32 @@ subject to  lower <= A x <= upper
 
 ## Get started
 
-1. Install DUB and a D compiler. The tested versions are DMD 2.114.0 and
-   LDC 1.43.0 on Windows x64 and Linux x86-64.
-2. [Build OSQP 1.0.0 and set the environment variables](#install-the-native-dependency).
-   Keep the same shell open so the compiler and loader find that installation.
-3. From your DUB project directory, add [osqpd](https://code.dlang.org/packages/osqpd).
+Install a D compiler. The tested versions are DMD 2.114.0 and LDC 1.43.0
+on Windows x64 and Linux x86-64.
+[Build OSQP 1.0.0 and set the environment variables](#install-the-native-dependency).
+Keep the same shell open so the compiler and loader find that installation.
+
+### Use DUB
+
+To start a new application, run these commands in a directory of your choice.
+
+```sh
+dub init osqpd-demo -n
+cd osqpd-demo
+dub add osqpd
+```
+
+Replace `source/app.d` with the [first example](#solve-a-problem) and run
+`dub run`. You should see `[0.3, 0.7]  1.88`.
+
+For an existing DUB project, run just this command from the project directory.
 
 ```sh
 dub add osqpd
 ```
 
-If you edit `dub.json` by hand, use this dependency for the 0.1.x series.
+To select the [0.1.x series](https://code.dlang.org/packages/osqpd) by hand,
+merge this entry into your project's `dub.json`.
 
 ```json
 {
@@ -39,9 +54,6 @@ If you edit `dub.json` by hand, use this dependency for the 0.1.x series.
     }
 }
 ```
-
-To try the [first example](#solve-a-problem) in a new project, copy it into
-`source/app.d` and run `dub run`.
 
 ### Work from a local checkout
 
