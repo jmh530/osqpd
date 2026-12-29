@@ -29,6 +29,6 @@ CPU backend, double precision and unpacked settings. Both 32-bit and
 64-bit indices have been tested on x86-64 Windows and Linux with
 DMD 2.114.0 and LDC 1.43.0.
 
-See the [installation guide](README.md#install-the-native-dependency),
+See the [installation guide](docs/installation.md),
 [reusable solver example](example/source/app.d) and
 [caller-buffer example](example/buffers/source/app.d).

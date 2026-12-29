@@ -15,7 +15,7 @@ C adapter or copied OSQP declarations are required.
 
 ## Build the API reference
 
-After [installing OSQP](../README.md#install-the-native-dependency), run one
+After [installing OSQP](installation.md), run one
 of the following commands from the osqpd checkout. Substitute `ldc2` for
 `dmd` to use LDC. The commands generate HTML without linking an application.
 

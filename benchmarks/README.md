@@ -6,7 +6,7 @@ experiment. Timings depend on the CPU, load, compiler and native build.
 
 ## Reproduce
 
-Use the [native installation environment](../README.md#install-the-native-dependency)
+Use the [native installation environment](../docs/installation.md)
 with OSQP 1.0.0. From the checkout run the following commands. On Windows
 use `python` in an x64 Visual Studio developer shell.
 
