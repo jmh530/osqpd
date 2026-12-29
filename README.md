@@ -1,5 +1,7 @@
 # osqpd
 
+[![Tests on master](https://github.com/jmh530/osqpd/actions/workflows/test.yml/badge.svg?branch=master&event=push)](https://github.com/jmh530/osqpd/actions/workflows/test.yml?query=branch%3Amaster)
+
 Solve convex quadratic programs in D with [OSQP 1.0.0](https://github.com/osqp/osqp/tree/v1.0.0).
 Pass ordinary D slices to solve a problem once, or keep a solver open when
 the coefficients or bounds change. The wrapper uses Phobos and a separately
@@ -12,7 +14,8 @@ subject to  lower <= A x <= upper
 
 [Get started](#get-started) · [Solve a problem](#solve-a-problem) ·
 [Reuse a solver](#reuse-a-solver) · [Results and errors](#choose-how-to-receive-results-and-errors) ·
-[Install OSQP](#install-the-native-dependency) · [API reference](docs/native.md#build-the-api-reference)
+[Install OSQP](#install-the-native-dependency) · [API reference](docs/native.md#build-the-api-reference) ·
+[Changelog](CHANGELOG.md)
 
 ## Get started
 
@@ -20,13 +23,18 @@ subject to  lower <= A x <= upper
    LDC 1.43.0 on Windows x64 and Linux x86-64.
 2. [Build OSQP and set the environment variables](#install-the-native-dependency).
    Keep the same shell open so the compiler and loader find that installation.
-3. From the osqpd checkout, run the [example](example/source/app.d) with
-   `dub run --root=example --compiler=ldc2 --skip-registry=all`.
+3. Clone the repository and run the [example](example/source/app.d).
    Substitute `dmd` for `ldc2` to use DMD.
 
-To use osqpd from an application next to this checkout, add the path
-dependency to the application's `dub.json`. Adjust the path relative to
-that file if your directories differ.
+```sh
+git clone https://github.com/jmh530/osqpd.git
+cd osqpd
+dub run --root=example --compiler=ldc2 --skip-registry=all
+```
+
+To try the development version in an application next to the checkout,
+add this path dependency to the application's `dub.json`. Adjust the path
+relative to that file if your directories differ.
 
 ```json
 {
@@ -255,6 +263,8 @@ The directory in `OSQP_INCLUDE_DIR` must contain both `osqp.h` and the generated
 match alone cannot detect a different index width, packing or precision.
 A mismatch can corrupt memory. When changing installations, rebuild the
 library and applications with `dub build --force` and recheck the runtime search path.
+If DUB reports an invalid path containing the literal `$OSQP_INCLUDE_DIR`,
+set that variable in the shell running DUB.
 
 The commands below run outside the wrapper checkout and require Git, CMake
 and a native toolchain. CMake fetches QDLDL. Set `OSQP_USE_LONG=OFF` for
