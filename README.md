@@ -1,6 +1,7 @@
 # osqpd
 
 [![Tests on master](https://github.com/jmh530/osqpd/actions/workflows/test.yml/badge.svg?branch=master&event=push)](https://github.com/jmh530/osqpd/actions/workflows/test.yml?query=branch%3Amaster)
+[![DUB version](https://img.shields.io/dub/v/osqpd.svg)](https://code.dlang.org/packages/osqpd)
 
 Solve convex quadratic programs in D with [OSQP 1.0.0](https://github.com/osqp/osqp/tree/v1.0.0).
 Pass ordinary D slices to solve a problem once, or keep a solver open when
@@ -21,10 +22,31 @@ subject to  lower <= A x <= upper
 
 1. Install DUB and a D compiler. The tested versions are DMD 2.114.0 and
    LDC 1.43.0 on Windows x64 and Linux x86-64.
-2. [Build OSQP and set the environment variables](#install-the-native-dependency).
+2. [Build OSQP 1.0.0 and set the environment variables](#install-the-native-dependency).
    Keep the same shell open so the compiler and loader find that installation.
-3. Clone the repository and run the [example](example/source/app.d).
-   Substitute `dmd` for `ldc2` to use DMD.
+3. From your DUB project directory, add [osqpd](https://code.dlang.org/packages/osqpd).
+
+```sh
+dub add osqpd
+```
+
+If you edit `dub.json` by hand, use this dependency for the 0.1.x series.
+
+```json
+{
+    "dependencies": {
+        "osqpd": "~>0.1.0"
+    }
+}
+```
+
+To try the [first example](#solve-a-problem) in a new project, copy it into
+`source/app.d` and run `dub run`.
+
+### Work from a local checkout
+
+You can also clone the repository and run the [reusable solver example](example/source/app.d).
+Substitute `dmd` for `ldc2` to use DMD.
 
 ```sh
 git clone https://github.com/jmh530/osqpd.git
@@ -338,7 +360,7 @@ non-quasidefinite update. Check the test process exit status.
 - [Build the Ddoc API reference](docs/native.md#build-the-api-reference) for settings, method signatures and examples.
 - [Native interface notes](docs/native.md) explain ImportC, ABI checks and ownership.
   Use `import osqpd.raw;` to access the [OSQP C API](https://osqp.org/docs/interfaces/C.html).
-- The [0.1.0 release plan](docs/0.1.0.md) includes native sanitizer checks.
+- The [0.1.0 release checklist](docs/0.1.0.md) includes native sanitizer checks.
 
 ## License
 
