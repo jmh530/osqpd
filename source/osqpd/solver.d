@@ -393,9 +393,16 @@ struct Solver
     /// A native update error closes the solver.
     ApiStatus tryUpdateCost(scope const(double)[] q) @trusted nothrow @nogc
     {
+        auto status = checkCost(q);
+        if (!status.ok) return status;
+        return updated(native!(c.osqp_update_data_vec)(handle, q.ptr, null, null));
+    }
+
+    private ApiStatus checkCost(scope const(double)[] q) const @safe nothrow @nogc
+    {
         if (!isOpen) return ApiStatus("Solver is closed");
         if (q.length != n || !finite(q)) return ApiStatus("Invalid linear cost");
-        return updated(native!(c.osqp_update_data_vec)(handle, q.ptr, null, null));
+        return ApiStatus.init;
     }
 
     /**
@@ -422,6 +429,40 @@ struct Solver
         auto status = checkBounds(lower, upper, m);
         if (!status.ok || !m) return status;
         return updated(native!(c.osqp_update_data_vec)(handle, null, lower.ptr, upper.ptr));
+    }
+
+    /**
+    Replace the linear cost and both bounds in one OSQP call.
+
+    The solver checks all three vectors before changing the workspace.
+    Each lower bound must be at most its upper bound. For an unconstrained
+    problem, pass `null` for both bounds or use `updateCost` instead.
+
+    Params:
+        q = One finite coefficient per variable.
+        lower = One value per row. Use `-infinity` for a missing lower bound.
+        upper = One value per row. Use `infinity` for a missing upper bound.
+    Throws: `OsqpException` for a closed solver, invalid input or failed native update.
+        A native update failure closes the solver.
+    */
+    void updateVectors(scope const(double)[] q, scope const(double)[] lower,
+        scope const(double)[] upper) @safe
+    {
+        tryUpdateVectors(q, lower, upper).check();
+    }
+
+    /// Replace the cost and bounds as in `updateVectors` and return the API status.
+    /// Validation errors leave all three vectors unchanged. A native update error
+    /// closes the solver.
+    ApiStatus tryUpdateVectors(scope const(double)[] q, scope const(double)[] lower,
+        scope const(double)[] upper) @trusted nothrow @nogc
+    {
+        auto status = checkCost(q);
+        if (!status.ok) return status;
+        status = checkBounds(lower, upper, m);
+        if (!status.ok) return status;
+        return updated(native!(c.osqp_update_data_vec)(handle, q.ptr,
+            m ? lower.ptr : null, m ? upper.ptr : null));
     }
 
     /**
@@ -783,6 +824,51 @@ struct Solver
     }
     assert(abs(original.x[0] - .3) < 1e-6 && abs(original.y[2]) > .1);
     assert(abs(infeasible.primalCertificate[0]) > .9);
+}
+
+@safe unittest
+{
+    import std.exception : assertThrown;
+    import std.math : abs;
+    auto p = exampleProblem();
+    auto solver = Solver(p, accurate());
+    double[2] q = [0, 1];
+    double[3] lower = [1.2, .6, 0], upper = [1.2, .7, .7];
+
+    // A bad cost must not install the new bounds, or vice versa.
+    assert(!solver.tryUpdateVectors(null, lower[], upper[]).ok);
+    assert(!solver.tryUpdateVectors([0, double.nan], lower[], upper[]).ok);
+    assert(!solver.tryUpdateVectors(q[], null, upper[]).ok);
+    assert(!solver.tryUpdateVectors(q[], lower[], null).ok);
+    assert(!solver.tryUpdateVectors(q[], lower[], [1.2, .7, double.infinity]).ok);
+    assertThrown!OsqpException(solver.updateVectors(q[], lower[], p.upper));
+    auto original = solver.solve();
+    assert(original.status == SolveStatus.solved && abs(original.objective - 1.88) < 1e-6);
+
+    solver.updateVectors(q[], lower[], upper[]);
+    q[] = 0;
+    lower[] = 0;
+    upper[] = 0;
+    auto changed = solver.solve();
+    assert(changed.status == SolveStatus.solved && abs(changed.objective - 2.04) < 1e-6);
+    assert(abs(changed.x[0] - .6) < 1e-6 && abs(changed.x[1] - .6) < 1e-6);
+    solver.updateVectors(p.q, [1, .6, .6], p.upper);
+    assert(solver.solve().hasPrimalCertificate);
+    solver.updateVectors(p.q, p.lower, p.upper);
+    assert(abs(solver.solve().objective - original.objective) < 1e-6);
+    solver.close();
+    assert(!solver.tryUpdateVectors(p.q, p.lower, p.upper).ok);
+    assertThrown!OsqpException(solver.updateVectors(p.q, p.lower, p.upper));
+}
+
+@safe unittest
+{
+    import std.math : abs;
+    auto solver = Solver(Problem.unconstrained(CscView.diagonal([2]), [-4]), accurate());
+    double[1] q = [-6];
+    assert(!solver.tryUpdateVectors(q[], [0], [1]).ok);
+    solver.updateVectors(q[], q[0 .. 0], null);
+    assert(abs(solver.solve().x[0] - 3) < 1e-6);
 }
 
 @safe nothrow @nogc unittest

@@ -129,9 +129,16 @@ private void checkFamily(size_t n, ref Random random, bool scale) @safe
         auto next = generate(n, random);
         auto p = next.problem;
         solver.updateMatrices(p.P.values, p.A.values);
-        solver.updateCost(p.q);
-        solver.updateBounds(p.lower, p.upper);
-        if (iteration) solver.coldStart();
+        if (iteration)
+        {
+            solver.updateVectors(p.q, p.lower, p.upper);
+            solver.coldStart();
+        }
+        else
+        {
+            solver.updateCost(p.q);
+            solver.updateBounds(p.lower, p.upper);
+        }
         auto info = solver.solveInto(x, y);
         verify(next, info, x, y);
     }

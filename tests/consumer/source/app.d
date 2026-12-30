@@ -38,6 +38,14 @@ private void batch(ref Solver solver) @safe nothrow @nogc
     assert(status.ok && info.status == SolveStatus.solved);
     assert(abs(info.objective - 1.5) < 1e-6);
     assert(abs(x[0] - .5) < 1e-6 && abs(x[1] - .5) < 1e-6);
+
+    double[3] lower = [1, 0, 0], upper = [1, .8, .8];
+    q[] = 1;
+    status = solver.tryUpdateVectors(q[], lower[], upper[]);
+    assert(status.ok);
+    status = solver.trySolveInto(x[], y[], info);
+    assert(status.ok && info.status == SolveStatus.solved);
+    assert(abs(x[0] - .25) < 1e-6 && abs(x[1] - .75) < 1e-6);
 }
 
 private void oneShot() @safe nothrow @nogc

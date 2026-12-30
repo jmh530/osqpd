@@ -115,6 +115,11 @@ arrays after setup. Updates affect the workspace and leave the original
 - `updateCost(q)` replaces all n linear costs.
 - `updateBounds(lower, upper)` replaces both bounds for each row. To change
   just one side, pass the current values of the other side again.
+- `updateVectors(q, lower, upper)` replaces the cost and bounds in one OSQP
+  call. If any vector fails validation, all three keep their previous values.
+  Use `tryUpdateVectors` to get an `ApiStatus` without throwing. Both methods
+  are available in the development version. With v0.1.0, call `updateCost`
+  and `updateBounds` separately.
 - `updateMatrices(pValues, aValues)` replaces both value arrays in their
   original CSC order. Include explicit zeros at setup for positions that
   may become nonzero later. To change the sparsity pattern, dimensions or
