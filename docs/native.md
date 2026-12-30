@@ -15,6 +15,9 @@ C adapter or copied OSQP declarations are required.
 
 ## Build the API reference
 
+For the guides and a searchable reference, [build the documentation site](../site/README.md).
+To generate only the API pages, use DMD or LDC directly.
+
 After [installing OSQP](installation.md), run one
 of the following commands from the osqpd checkout. Substitute `ldc2` for
 `dmd` to use LDC. The commands generate HTML without linking an application.

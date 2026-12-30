@@ -232,7 +232,8 @@ of each column and the third marks the end of storage.
 The last offset must equal the length of both other arrays. Equal adjacent
 offsets represent an empty column. Row indices start at zero and must increase
 strictly within a column. Use `Index` for offset and row arrays you declare
-yourself. It follows the installed `OSQPInt` width.
+yourself. The published API reference shows `Index` as `long` because it
+uses 64-bit OSQP indices. With 32-bit indices the same alias resolves to `int`.
 
 `CscView(rows, cols, offsets, indices, values)` lets you specify the column
 count explicitly. Both forms borrow the arrays without copying them.
@@ -273,7 +274,7 @@ if (info.status == SolveStatus.solved)
 
 - [Installation and troubleshooting](docs/installation.md) covers native setup, DUB and direct builds.
 - [Run the tests](docs/installation.md#run-and-test) to compare C and D results and check a downstream application.
-- [Build the Ddoc API reference](docs/native.md#build-the-api-reference) for settings, method signatures and examples.
+- [Preview the documentation site](site/README.md) or [generate just the API reference](docs/native.md#build-the-api-reference) with your installed headers.
 - [Native interface notes](docs/native.md) explain ImportC, ABI checks and ownership.
   Use `import osqpd.raw;` to access the [OSQP C API](https://osqp.org/docs/interfaces/C.html).
 - The [0.1.0 release checklist](docs/0.1.0.md) includes native sanitizer checks.
