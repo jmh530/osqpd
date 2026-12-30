@@ -30,25 +30,33 @@ python3 benchmarks/run.py dmd --count --trials 1
 
 Both drivers solve a 64-variable box problem with identity P and A.
 They use OSQP defaults with logging off and absolute and relative tolerances
-of 1e-6. An update alternates all linear costs between -2 and -0.25 and
-all upper bounds between 0.75 and 1. Lower bounds stay at zero. Every solve
+of 1e-6. Updates alternate between two settings for every variable. The
+first uses a linear cost of -0.25 and an upper bound of 1. The second uses
+a cost of -2 and an upper bound of 0.75. Lower bounds stay at zero. Every solve
 checks the status and all 64 primal and dual values with tolerance 1e-5.
-These checks stay active in optimized builds and are included in timing.
+These checks stay active in optimized builds.
 
 - **setup** includes setup and cleanup. Both drivers reuse the input
   arrays. C reuses initialized CSC descriptors and settings. D also checks
   inputs, initializes descriptors and applies settings on each setup.
-- **update** includes a cost update and a paired bounds update on one
-  workspace. A final solve checks the result outside the timer.
+- **update** calls `tryUpdateCost` and then `tryUpdateBounds` on one workspace.
+  **update-combined** passes the same data to `tryUpdateVectors` in one call.
+  The C driver calls `osqp_update_data_vec` twice or once, respectively.
+  After warm-up, both drivers restore the first setting before timing starts.
+  The last update must leave the second setting in effect. A solve outside
+  the timer checks for a primal value of 0.75 and a dual value of 1.25 per
+  variable. Skipping the cost or bounds updates changes that solution.
 - **solve** repeatedly solves unchanged data with warm starting. C uses
   OSQP's native arrays directly. D includes the [status reset](../docs/native.md#ownership-and-repeated-solves)
   and copies into either caller storage (`into`) or a fresh snapshot (`owned`).
-- **batch** performs the two updates and a solve on each iteration.
+- **batch** and **batch-combined** perform the corresponding updates and
+  a solve on each iteration. These workloads and **solve** include the
+  result checks in the timed loop.
 
 Each sample runs in a fresh process with 50 warm-up iterations. The default
 is the median of seven trials of 2,000 operations, reversing the order of
-the implementations on alternate trials. Change `--trials` or use an even
-`--reps` count. D uses release mode and optimization. C uses `-O3` or MSVC
+the implementations and update paths on alternate trials. Change `--trials`
+or use an even `--reps` count. D uses release mode and optimization. C uses `-O3` or MSVC
 `/O2`. The runner writes CSV to standard output.
 
 The D driver reads `GC.allocatedInCurrentThread` around the loop.
@@ -65,23 +73,26 @@ Blank fields denote measurements omitted in that pass.
 
 Ubuntu 22.04 under WSL, Intel i7-7700K, x86-64, GCC 11.3, OSQP 1.0.0
 built-in backend, doubles, 64-bit indices, default release build.
-Times are microseconds per operation. Each D compiler run included a fresh
-C baseline. Small differences between timings can reflect run-to-run noise.
+Times are median microseconds per operation with `--trials 21` and 2,000
+operations per trial. Each D compiler run included a fresh C baseline.
 
 | Operation | C alongside LDC | LDC 1.43.0 | C alongside DMD | DMD 2.114.0 |
 | --- | ---: | ---: | ---: | ---: |
-| Setup and cleanup | 25.534 | 25.605 | 25.476 | 26.393 |
-| Cost and bounds updates | 0.375 | 0.563 | 0.359 | 0.549 |
-| Solve into buffers | 20.195 | 19.805 | 19.733 | 19.824 |
-| Solve with owned result | 20.195 | 20.367 | 19.733 | 20.530 |
-| Batch into buffers | 55.549 | 55.231 | 56.133 | 55.440 |
-| Batch with owned result | 55.549 | 55.737 | 56.133 | 56.095 |
+| Setup and cleanup | 25.132 | 25.186 | 25.132 | 25.872 |
+| Separate updates | 0.360 | 0.448 | 0.359 | 0.548 |
+| Combined update | 0.307 | 0.406 | 0.306 | 0.499 |
+| Solve into buffers | 19.771 | 19.662 | 19.634 | 19.744 |
+| Solve with owned result | 19.771 | 20.225 | 19.634 | 20.670 |
+| Separate updates and solve into buffers | 55.255 | 55.270 | 55.331 | 55.370 |
+| Combined update and solve into buffers | 55.432 | 54.999 | 55.418 | 55.386 |
+| Separate updates and solve with owned result | 55.255 | 55.666 | 55.331 | 55.914 |
+| Combined update and solve with owned result | 55.432 | 56.254 | 55.418 | 55.767 |
 
-For both compilers the paired updates cost about 0.19 microseconds more
-than C, including validation of the cost and bounds. The difference was
-small relative to the complete update and solve. The C entries for both
-output modes reuse the same measurement because C reads native results
-in place.
+In this run, combining the updates reduced median update time by about 9%
+with each D compiler. An earlier seven-trial run gave the opposite result
+with LDC. Including the solve, the 21-trial medians differed by about 1%
+or less in either direction. The C entries for both output modes reuse
+the same measurement because C reads native results in place.
 
 On this fixture setup issued 132 native allocation calls requesting
 66,840 bytes per workspace in both C and D. Updates and repeated solves

@@ -48,8 +48,9 @@ static void solve(OSQPSolver *solver, int which) {
 int main(int argc, char **argv) {
     CHECK(argc == 3 && !strcmp(osqp_version(), "1.0.0") && sizeof(OSQPFloat) == 8);
     int create = !strcmp(argv[1], "setup");
-    int update = !strcmp(argv[1], "update") || !strcmp(argv[1], "batch");
-    int run = !strcmp(argv[1], "solve") || !strcmp(argv[1], "batch");
+    int combined = !strcmp(argv[1], "update-combined") || !strcmp(argv[1], "batch-combined");
+    int update = combined || !strcmp(argv[1], "update") || !strcmp(argv[1], "batch");
+    int run = !strcmp(argv[1], "solve") || !strcmp(argv[1], "batch") || !strcmp(argv[1], "batch-combined");
     int reps = atoi(argv[2]);
     CHECK((create || update || run) && reps > 0 && !(reps % 2));
     for (int i = 0; i < n; ++i) {
@@ -72,6 +73,9 @@ int main(int argc, char **argv) {
     double elapsed = 0;
     for (int pass = 0; pass < 2; ++pass) {
         int count = pass ? reps : 50;
+        /* Undo the warm-up so the final check depends on the timed updates. */
+        if (pass && update && !run)
+            CHECK(!osqp_update_data_vec(solver, cost[0], lower, upper[0]));
 #ifdef COUNT_NATIVE
         start = osqpd_counts();
 #endif
@@ -81,8 +85,10 @@ int main(int argc, char **argv) {
                 CHECK(!osqp_cleanup(setup()));
                 continue;
             }
-            int which = update && !(i % 2);
-            if (update) {
+            int which = update && (i % 2);
+            if (combined) {
+                CHECK(!osqp_update_data_vec(solver, cost[which], lower, upper[which]));
+            } else if (update) {
                 CHECK(!osqp_update_data_vec(solver, cost[which], NULL, NULL));
                 CHECK(!osqp_update_data_vec(solver, NULL, lower, upper[which]));
             }
@@ -95,7 +101,7 @@ int main(int argc, char **argv) {
     }
     if (!run) {
         if (create) solver = setup();
-        solve(solver, 0);
+        solve(solver, update);
     }
     CHECK(!osqp_cleanup(solver));
 #ifdef COUNT_NATIVE
