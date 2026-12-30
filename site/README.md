@@ -49,3 +49,7 @@ from [A first solve](../README.md#a-first-solve) in the README.
 Rerun the build after editing the guides, Ddoc comments or OSQP configuration.
 Choose a fresh output directory each time, for example `build/site-2`.
 The generator checks local links and leaves existing directories untouched.
+
+The [documentation workflow](../.github/workflows/docs.yml) builds the
+site for each pull request. A push to `master` in `jmh530/osqpd` also
+publishes the site to GitHub Pages.

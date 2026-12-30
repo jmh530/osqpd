@@ -15,7 +15,8 @@ subject to  lower <= A x <= upper
 
 [Build and run](#build-and-run) · [Reuse a solver](#reuse-a-solver) ·
 [Results and errors](#results-and-errors) · [Problem data](#problem-data) ·
-[Installation guide](docs/installation.md) · [API reference](docs/native.md#build-the-api-reference) ·
+[Installation guide](docs/installation.md) · [Documentation](https://jmh530.github.io/osqpd/) ·
+[API reference](https://jmh530.github.io/osqpd/osqpd.html) ·
 [Changelog](CHANGELOG.md)
 
 ## A first solve
