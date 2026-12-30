@@ -27,10 +27,11 @@ private void check(scope const(double)[] x, scope const(double)[] y,
 private void measure(bool owned)(string stage, int reps)
 {
     const create = stage == "setup";
-    const update = stage == "update" || stage == "batch";
-    const run = stage == "solve" || stage == "batch";
+    const combined = stage == "update-combined" || stage == "batch-combined";
+    const update = combined || stage == "update" || stage == "batch";
+    const run = stage == "solve" || stage == "batch" || stage == "batch-combined";
     if (!(create || update || run) || reps <= 0 || reps % 2)
-        throw new Exception("Expected setup, update, solve or batch and a positive even count");
+        throw new Exception("Expected a known workload and a positive even count");
 
     Index[n + 1] offsets;
     foreach (i, ref v; offsets) v = cast(Index) i;
@@ -53,6 +54,9 @@ private void measure(bool owned)(string stage, int reps)
     foreach (pass; 0 .. 2)
     {
         const count = pass ? reps : 50;
+        // Undo the warm-up so the final check depends on the timed updates.
+        if (pass && update && !run)
+            solver.tryUpdateVectors(cost[0][], lower[], upper[0][]).check();
         version (CountNative) const start = osqpd_counts();
         const allocated = GC.allocatedInCurrentThread();
         const before = MonoTime.currTime();
@@ -64,8 +68,10 @@ private void measure(bool owned)(string stage, int reps)
                 solver.close();
                 continue;
             }
-            const which = update && !(i % 2);
-            if (update)
+            const which = update && (i % 2);
+            if (combined)
+                solver.tryUpdateVectors(cost[which][], lower[], upper[which][]).check();
+            else if (update)
             {
                 solver.tryUpdateCost(cost[which][]).check();
                 solver.tryUpdateBounds(lower[], upper[which][]).check();
@@ -98,7 +104,7 @@ private void measure(bool owned)(string stage, int reps)
     {
         if (create) solver.trySetup(problem, settings).check();
         auto info = solver.solveInto(x[], y[]);
-        check(x[], y[], info.status, false);
+        check(x[], y[], info.status, update);
     }
     solver.close();
     version (CountNative)

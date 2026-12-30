@@ -3,7 +3,7 @@ module app;
 import osqpd;
 import std.stdio : writeln;
 
-// Minimize x² + q x over [0, 1] for two values of q.
+// Minimize x² + q x, first over [0, 1] and then over [0, 1.25] with a new cost.
 private ApiStatus batch(out double[2] answers) @safe nothrow @nogc
 {
     Index[2] offsets = [0, 1];
@@ -24,7 +24,8 @@ private ApiStatus batch(out double[2] answers) @safe nothrow @nogc
         if (i)
         {
             q[0] = -3;
-            status = solver.tryUpdateCost(q[]);
+            upper[0] = 1.25;
+            status = solver.tryUpdateVectors(q[], lower[], upper[]);
             if (!status.ok) return status;
         }
         SolveInfo info;

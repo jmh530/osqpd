@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Use `Solver.updateVectors(q, lower, upper)` or `Solver.tryUpdateVectors`
+  to change the linear cost and both bounds in one OSQP call. The solver
+  validates all three vectors before applying any changes.
+
 ## 0.1.0 (2026-12-28)
 
 The first release of osqpd provides a D interface to OSQP 1.0.0 for convex

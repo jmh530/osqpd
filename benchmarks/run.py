@@ -64,11 +64,14 @@ def measure(args, native, driver):
         modes = ["C", "into"] if stage in ("solve", "batch") else ["C", "D"]
         if "into" in modes:
             modes.append("owned")
-        samples = {mode: [] for mode in modes}
+        workloads = [stage]
+        if stage in ("update", "batch"):
+            workloads.append(stage + "-combined")
+        samples = {(workload, mode): [] for workload in workloads for mode in modes}
         for trial in range(args.trials):
-            # Reverse the order on alternate trials after warming each process.
-            for mode in modes if trial % 2 == 0 else reversed(modes):
-                cmd = [native if mode == "C" else driver, stage, str(args.reps)]
+            # Alternate the order of both the implementations and the update paths.
+            for workload, mode in samples if trial % 2 == 0 else reversed(samples):
+                cmd = [native if mode == "C" else driver, workload, str(args.reps)]
                 if mode != "C":
                     cmd.append(mode)
                 result = subprocess.check_output(cmd, text=True)
@@ -77,12 +80,12 @@ def measure(args, native, driver):
                     raise ValueError((cmd, result))
                 if args.count and stage == "setup" and (not calls or not size):
                     raise ValueError("Native allocation instrumentation is inactive")
-                samples[mode].append((elapsed, gc, calls, size))
-        for mode, rows in samples.items():
+                samples[workload, mode].append((elapsed, gc, calls, size))
+        for (workload, mode), rows in samples.items():
             ns, gc, calls, size = (statistics.median(col) / args.reps for col in zip(*rows))
             elapsed = "" if args.count else f"{ns:.1f}"
             memory = f"{calls:g},{size:g}" if args.count else ","
-            print(f"{stage},{mode},{elapsed},{gc:g},{memory}", flush=True)
+            print(f"{workload},{mode},{elapsed},{gc:g},{memory}", flush=True)
 
 
 if __name__ == "__main__":
