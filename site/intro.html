@@ -1,0 +1,55 @@
+<style>
+.qp-intro { display:grid; grid-template-columns:1.1fr 1fr; gap:4%; align-items:center }
+.qp-intro h1 { font-size:clamp(38px,4.6vw,62px); letter-spacing:-.055em; line-height:1.06; margin-bottom:18px }
+.qp-intro h1 span,.qp-intro small { color:var(--accent) }
+.qp-intro small { display:block; margin-bottom:14px; font-size:13px; font-weight:650; letter-spacing:.08em; text-transform:uppercase }
+.qp-intro p { color:var(--muted); font-size:18px; max-width:44ch }
+.qp-intro nav { display:flex; flex-wrap:wrap; gap:10px; margin-top:24px }
+.qp-intro a { padding:9px 16px; border:1px solid var(--line); border-radius:8px; text-decoration:none; font-weight:600; color:var(--ink) }
+.qp-intro a:first-child { background:#5546df; color:white; border-color:#5546df }
+.qp-intro a:hover { border-color:#8679ff; box-shadow:0 3px 12px #5646db30 }
+.qp-intro svg { width:100%; max-width:460px; justify-self:center; color:var(--accent) }
+@media(max-width:760px) {
+  .qp-intro { grid-template-columns:1fr; gap:18px }
+  .qp-intro h1 { font-size:clamp(32px,10vw,44px) }
+  .qp-intro svg { max-width:320px }
+  .qp-intro p { font-size:16px }
+  .qp-intro a { font-size:14px; padding:8px 12px }
+}
+</style>
+<section class="qp-intro">
+  <div>
+    <small>osqpd · Development version</small>
+    <h1>Quadratic<br>programming <span>in D</span></h1>
+    <p>Solve convex quadratic programs with OSQP 1.0.0. Pass D slices for a single solve or reuse a solver as costs and constraints change.</p>
+    <nav aria-label="Get started">
+      <a href="#a-first-solve">First solve ↓</a>
+      <a href="osqpd.html">API reference →</a>
+    </nav>
+  </div>
+  <svg viewBox="0 0 420 320" role="img" aria-label="Cost contours for the first example. The minimum on the highlighted feasible segment is at (0.3, 0.7).">
+    <!-- Scale 280 units per coordinate. The cost contours are centered at (-1/7, -3/7). -->
+    <g transform="translate(40 394) rotate(-22.5)" fill="none" stroke="currentColor" stroke-width="1.5" stroke-opacity=".22">
+      <ellipse rx="137.95" ry="230.15"/>
+      <ellipse rx="177.38" ry="295.94"/>
+      <ellipse rx="213.71" ry="356.55"/>
+      <ellipse rx="246.87" ry="411.88"/>
+      <ellipse rx="277.36" ry="462.76" stroke-opacity=".8" stroke-width="2"/>
+      <ellipse rx="308.87" ry="515.32"/>
+      <ellipse rx="341.63" ry="569.99"/>
+      <ellipse rx="376.27" ry="627.77"/>
+      <ellipse rx="412.31" ry="687.90"/>
+      <ellipse rx="453.34" ry="756.36"/>
+    </g>
+    <rect x="80" y="78" width="196" height="196" fill="currentColor" fill-opacity=".06" stroke="var(--muted)" stroke-dasharray="4 5"/>
+    <path d="M80 26V274H365" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+    <path d="M164 78L276 190" stroke="#0cafa5" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="164" cy="78" r="9" fill="currentColor" stroke="var(--bg)" stroke-width="3"/>
+    <g fill="var(--ink)" stroke="var(--bg)" stroke-width="6" paint-order="stroke" font-size="17">
+      <text x="180" y="62" font-weight="650">(0.3, 0.7)</text>
+      <text x="44" y="84">0.7</text><text x="264" y="298">0.7</text>
+      <text x="60" y="295">0</text>
+      <text x="373" y="280">x₀</text><text x="58" y="28">x₁</text>
+    </g>
+  </svg>
+</section>

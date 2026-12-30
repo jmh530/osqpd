@@ -1,4 +1,5 @@
 .dub/
+/build/
 dub.selections.json
 *.obj
 *.o

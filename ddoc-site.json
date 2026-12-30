@@ -1,0 +1,27 @@
+{
+  "name": "osqpd",
+  "repository": "https://github.com/jmh530/osqpd",
+  "branch": "master",
+  "home": {
+    "path": "README.md",
+    "title": "Overview",
+    "intro": "site/intro.html",
+    "startAt": "a-first-solve"
+  },
+  "guides": [
+    { "path": "docs/installation.md", "title": "Installation", "icon": "terminal" },
+    { "path": "docs/native.md", "title": "Native interface", "icon": "plug" },
+    { "path": "benchmarks/README.md", "title": "Benchmarks", "slug": "benchmarks", "icon": "wave" }
+  ],
+  "api": [
+    { "path": "source/osqpd/package.d", "overview": true },
+    { "path": "source/osqpd/matrix.d" },
+    { "path": "source/osqpd/solver.d" },
+    { "path": "source/osqpd/raw.d", "overview": true }
+  ],
+  "project": [
+    { "path": "CHANGELOG.md", "title": "Changelog", "icon": "history" },
+    { "path": "docs/0.1.0.md", "title": "0.1.0 release checklist", "slug": "release", "icon": "branch" },
+    { "path": "site/README.md", "title": "Build the docs", "slug": "preview", "icon": "terminal" }
+  ]
+}
