@@ -8,6 +8,9 @@
 - Use `Solver.updateP` or `Solver.updateA` to replace the stored values of
   one matrix while keeping the other. The `tryUpdateP` and `tryUpdateA`
   variants return an `ApiStatus` without throwing or allocating D GC memory.
+- Pass a second slice of zero-based positions to `updateP`, `updateA` or
+  their `try` variants to change selected entries in the CSC value array.
+  Positions must be strictly increasing. All other entries keep their values.
 
 ## 0.1.0 (2026-12-28)
 

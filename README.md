@@ -126,6 +126,13 @@ arrays after setup. Updates affect the workspace and leave the original
   version provides both methods and their `tryUpdateP` and `tryUpdateA` forms.
   If the selected matrix has no stored entries, pass an empty slice.
   The call succeeds without entering OSQP or refactoring the system.
+- To change selected entries, pass their positions as a second argument.
+  For example, `solver.updateP([4, 2], [0, 2])` sets the first and third
+  stored values of P to 4 and 2. Positions are zero-based offsets into
+  `CscView.values`. Supply an `Index[]` in strictly increasing order and
+  one finite value per position. Two empty slices leave the solver unchanged.
+  The development version supports this form for `updateP`, `updateA`
+  and their `try` variants.
 - Use `updateMatrices(pValues, aValues)` when both matrices change or when
   using v0.1.0. Updating both matrices together takes one refactorization.
 - Warm starting is on by default. Calling `warmStart(x)`, `warmStart(null, y)`
@@ -134,8 +141,8 @@ arrays after setup. Updates affect the workspace and leave the original
   current value. `coldStart()` zeros the iterates for the next solve
   and preserves the warm-start setting.
 
-For each matrix you update, supply one finite value per stored entry in
-the original CSC order. Include explicit zeros at setup for positions that
+For full replacements, supply one finite value per stored entry in the
+original CSC order. Include explicit zeros at setup for positions that
 may become nonzero later. You must keep P positive semidefinite. A successful
 update does not establish convexity. To change the sparsity pattern,
 dimensions or settings, close the solver and set it up again.

@@ -42,4 +42,12 @@ void main()
     auto rescaled = solver.solve();
     enforce(rescaled.status == SolveStatus.solved, "Expected a rescaled optimum");
     writeln("After changing A, x = ", rescaled.x); // [0.25, 0.25]
+
+    // Restore the original equality and double the first diagonal entry of P.
+    // The equality coefficients occupy positions 0 and 2 in A's value array.
+    solver.updateA([1, 1], [0, 2]);
+    solver.updateP([4], [0]);
+    auto weighted = solver.solve();
+    enforce(weighted.status == SolveStatus.solved, "Expected a weighted optimum");
+    writeln("After indexed updates, x = ", weighted.x); // [1/3, 2/3]
 }

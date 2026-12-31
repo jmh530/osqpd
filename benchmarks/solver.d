@@ -4,21 +4,25 @@ module bench;
 import core.memory : GC;
 import core.time : MonoTime;
 import osqpd;
+import std.algorithm.searching : startsWith;
 import std.conv : to;
 import std.math : abs;
 import std.stdio : writeln;
 version (CountNative) import counts : osqpd_counts;
 
 private enum n = 64;
+private enum stride = 8;
 
 private void check(scope const(double)[] x, scope const(double)[] y,
-    SolveStatus status, double expectedX, double expectedY)
+    SolveStatus status, double expectedX, double expectedY, bool subset = false)
 {
     if (status != SolveStatus.solved || x.length != n || y.length != n)
         throw new Exception("Unexpected solve outcome");
     foreach (i; 0 .. n)
     {
-        if (!(abs(x[i] - expectedX) < 1e-5 && abs(y[i] - expectedY) < 1e-5))
+        const unchanged = subset && i % stride != 0;
+        if (!(abs(x[i] - (unchanged ? .25 : expectedX)) < 1e-5 &&
+              abs(y[i] - (unchanged ? 0 : expectedY)) < 1e-5))
             throw new Exception("Unexpected primal or dual value");
     }
 }
@@ -29,15 +33,26 @@ private void measure(bool owned)(string stage, int reps)
     const combined = stage == "update-combined" || stage == "batch-combined";
     const update = combined || stage == "update" || stage == "batch";
     const run = stage == "solve" || stage == "batch" || stage == "batch-combined";
-    const changeP = stage == "matrix-p" || stage == "matrix-p-paired";
-    const changeA = stage == "matrix-a" || stage == "matrix-a-paired";
-    const paired = stage == "matrix-p-paired" || stage == "matrix-a-paired";
-    if (!(create || update || run || changeP || changeA) || reps <= 0 || reps % 2)
+    const changeP = stage.startsWith("matrix-p");
+    const changeA = stage.startsWith("matrix-a");
+    const suffix = changeP || changeA ? stage["matrix-p".length .. $] : "";
+    const paired = suffix == "-paired";
+    const indexed = suffix == "-indexed";
+    const expanded = suffix == "-expanded";
+    if (!(create || update || run || changeP || changeA) || reps <= 0 || reps % 2 ||
+        !(!suffix.length || paired || indexed || expanded))
         throw new Exception("Expected a known workload and a positive even count");
 
     Index[n + 1] offsets;
     foreach (i, ref v; offsets) v = cast(Index) i;
     double[n] ones = 1, eights = 8, lower = 0, x, y;
+    Index[n / stride] positions;
+    double[n] mixed = 1;
+    foreach (i, ref position; positions)
+    {
+        position = cast(Index) (i * stride);
+        mixed[position] = 8;
+    }
     double[n][2] cost, upper;
     cost[0][] = -.25;
     cost[1][] = -2;
@@ -53,6 +68,18 @@ private void measure(bool owned)(string stage, int reps)
     version (CountNative) const initial = osqpd_counts();
     Solver solver;
     if (!create) solver.trySetup(problem, settings).check();
+    // Neither form of an empty update may add a call to the native trace.
+    // Check before warm-up so these calls stay outside the measurements.
+    if (indexed && changeP)
+    {
+        solver.tryUpdateP(null, null).check();
+        solver.updateP(ones[0 .. 0], positions[0 .. 0]);
+    }
+    else if (indexed && changeA)
+    {
+        solver.tryUpdateA(null, null).check();
+        solver.updateA(ones[0 .. 0], positions[0 .. 0]);
+    }
     foreach (pass; 0 .. 2)
     {
         const count = pass ? reps : 50;
@@ -74,8 +101,14 @@ private void measure(bool owned)(string stage, int reps)
             }
             if (changeP || changeA)
             {
-                auto values = i % 2 ? eights[] : ones[];
-                if (paired)
+                auto values = i % 2 ? (expanded ? mixed[] : eights[]) : ones[];
+                if (indexed)
+                {
+                    auto subset = values[0 .. positions.length];
+                    if (changeP) solver.tryUpdateP(subset, positions[]).check();
+                    else solver.tryUpdateA(subset, positions[]).check();
+                }
+                else if (paired)
                     solver.tryUpdateMatrices(changeP ? values : ones[], changeA ? values : ones[]).check();
                 else if (changeP)
                     solver.tryUpdateP(values).check();
@@ -119,8 +152,8 @@ private void measure(bool owned)(string stage, int reps)
     {
         if (create) solver.trySetup(problem, settings).check();
         auto info = solver.solveInto(x[], y[]);
-        if (changeP) check(x[], y[], info.status, .25 / 8, 0);
-        else if (changeA) check(x[], y[], info.status, 1.0 / 8, (.25 - 1.0 / 8) / 8);
+        if (changeP) check(x[], y[], info.status, .25 / 8, 0, indexed || expanded);
+        else if (changeA) check(x[], y[], info.status, 1.0 / 8, (.25 - 1.0 / 8) / 8, indexed || expanded);
         else check(x[], y[], info.status, update ? .75 : .25, update ? 1.25 : 0);
     }
     solver.close();

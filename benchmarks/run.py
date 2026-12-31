@@ -68,12 +68,16 @@ def build(tmp, dc, count, trace=False):
 def check_matrices(native, driver, reps):
     """Verify each (P, A) call, including the warm-up and the identity reset."""
     for workload, pair in {
-        "matrix-p": ("1-", "8-"),
-        "matrix-a": ("-1", "-8"),
-        "matrix-p-paired": ("11", "81"),
-        "matrix-a-paired": ("11", "18"),
+        "matrix-p": ("1,-", "8,-"),
+        "matrix-a": ("-,1", "-,8"),
+        "matrix-p-paired": ("1,1", "8,1"),
+        "matrix-a-paired": ("1,1", "1,8"),
+        "matrix-p-indexed": ("indexed1,-", "indexed8,-"),
+        "matrix-a-indexed": ("-,indexed1", "-,indexed8"),
+        "matrix-p-expanded": ("1,-", "mixed,-"),
+        "matrix-a-expanded": ("-,1", "-,mixed"),
     }.items():
-        expected = pair * 25 + ("11",) + pair * (reps // 2)
+        expected = pair * 25 + ("1,1",) + pair * (reps // 2)
         for cmd in ([native, workload, str(reps)], [driver, workload, str(reps), "D"]):
             result = subprocess.run(cmd, capture_output=True, text=True)
             if result.returncode:
@@ -82,7 +86,7 @@ def check_matrices(native, driver, reps):
             for i, (want, got) in enumerate(zip_longest(expected, calls), 1):
                 if got != want:
                     raise ValueError(f"{cmd[0].name} {workload} call {i}: expected {want}, got {got}")
-    print("Verified all four matrix update sequences in C and D.")
+    print("Verified all eight matrix update sequences in C and D.")
 
 
 def measure(args, native, driver):
@@ -95,7 +99,7 @@ def measure(args, native, driver):
         if stage in ("update", "batch"):
             workloads.append(stage + "-combined")
         elif stage in ("matrix-p", "matrix-a"):
-            workloads.append(stage + "-paired")
+            workloads.extend(stage + suffix for suffix in ("-paired", "-indexed", "-expanded"))
         samples = {(workload, mode): [] for workload in workloads for mode in modes}
         for trial in range(args.trials):
             # Alternate the order of both the implementations and the update paths.
