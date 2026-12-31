@@ -10,6 +10,10 @@
   },
   "guides": [
     { "path": "docs/installation.md", "title": "Installation", "icon": "terminal" },
+    { "path": "docs/problem.md", "title": "Defining a problem", "icon": "box" },
+    { "path": "docs/reuse.md", "title": "Reusing a solver", "icon": "code" },
+    { "path": "docs/results.md", "title": "Results and errors", "icon": "alert" },
+    { "path": "docs/storage.md", "title": "Storage and allocation", "icon": "layers" },
     { "path": "docs/native.md", "title": "Native interface", "icon": "plug" },
     { "path": "benchmarks/README.md", "title": "Benchmarks", "slug": "benchmarks", "icon": "wave" }
   ],
