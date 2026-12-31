@@ -63,3 +63,6 @@ jobs:
         run: python tests/run.py ${{ env.TEST_COMPILER }}
       - name: Check optimized benchmark drivers and D allocation expectations
         run: python benchmarks/run.py ${{ env.TEST_COMPILER }} --trials 1 --reps 100
+      - name: Verify native matrix update calls in both benchmark drivers
+        if: runner.os == 'Linux'
+        run: python benchmarks/run.py ${{ env.TEST_COMPILER }} --check-matrices --reps 100

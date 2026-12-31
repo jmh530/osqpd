@@ -1,5 +1,6 @@
 """Compare release builds of native C and osqpd. See README.md for prerequisites."""
 import argparse
+from itertools import zip_longest
 import os
 from pathlib import Path
 import statistics
@@ -36,10 +37,16 @@ def run(*args):
     subprocess.run(args, check=True, stdout=sys.stderr)
 
 
-def build(tmp, dc, count):
+def build(tmp, dc, count, trace=False):
     include = os.environ["OSQP_INCLUDE_DIR"]
     native = tmp / ("native.exe" if WINDOWS else "native")
     driver = tmp / ("driver.exe" if WINDOWS else "driver")
+    c_link, d_link = [], []
+    if trace:
+        obj = tmp / "trace_matrices.o"
+        run("cc", "-std=gnu11", "-I" + include, "-c", HERE / "trace_matrices.c", "-o", obj)
+        c_link = [obj, "-Wl,--wrap=osqp_update_data_mat"]
+        d_link = [obj, "-L--wrap=osqp_update_data_mat"]
     if WINDOWS:
         lib = str(Path(os.environ["OSQP_LIB_DIR"]) / "osqp.lib")
         run("cl", "/nologo", "/O2", "/std:c11", "/I" + include, HERE / "native.c",
@@ -48,25 +55,47 @@ def build(tmp, dc, count):
         lib = "-L-losqp"
         run("cc", "-O3", "-std=gnu11", "-I" + include,
             *(["-DCOUNT_NATIVE"] if count else []), HERE / "native.c",
-            "-losqp", "-lm", "-o", native)
+            *c_link, "-losqp", "-lm", "-o", native)
     flags = ["-O", "-inline"] if dc == "dmd" else ["-O3"]
     if count:
         flags.append(("-version=" if dc == "dmd" else "-d-version=") + "CountNative")
     run(dc, *flags, "-release", "-I" + include, "-J" + include, "-I" + str(HERE),
         "-I" + str(ROOT / "source"), HERE / "solver.d",
-        *sorted((ROOT / "source/osqpd").glob("*.d")), lib, "-of=" + str(driver))
+        *sorted((ROOT / "source/osqpd").glob("*.d")), *d_link, lib, "-of=" + str(driver))
     return native, driver
+
+
+def check_matrices(native, driver, reps):
+    """Verify each (P, A) call, including the warm-up and the identity reset."""
+    for workload, pair in {
+        "matrix-p": ("1-", "8-"),
+        "matrix-a": ("-1", "-8"),
+        "matrix-p-paired": ("11", "81"),
+        "matrix-a-paired": ("11", "18"),
+    }.items():
+        expected = pair * 25 + ("11",) + pair * (reps // 2)
+        for cmd in ([native, workload, str(reps)], [driver, workload, str(reps), "D"]):
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            if result.returncode:
+                raise RuntimeError(f"{cmd} failed: {result.stderr[-1000:]}")
+            calls = result.stderr.splitlines()
+            for i, (want, got) in enumerate(zip_longest(expected, calls), 1):
+                if got != want:
+                    raise ValueError(f"{cmd[0].name} {workload} call {i}: expected {want}, got {got}")
+    print("Verified all four matrix update sequences in C and D.")
 
 
 def measure(args, native, driver):
     print("workload,implementation,ns_per_op,gc_bytes_per_op,native_calls_per_op,native_bytes_per_op")
-    for stage in ("setup", "update", "solve", "batch"):
+    for stage in ("setup", "update", "solve", "batch", "matrix-p", "matrix-a"):
         modes = ["C", "into"] if stage in ("solve", "batch") else ["C", "D"]
         if "into" in modes:
             modes.append("owned")
         workloads = [stage]
         if stage in ("update", "batch"):
             workloads.append(stage + "-combined")
+        elif stage in ("matrix-p", "matrix-a"):
+            workloads.append(stage + "-paired")
         samples = {(workload, mode): [] for workload in workloads for mode in modes}
         for trial in range(args.trials):
             # Alternate the order of both the implementations and the update paths.
@@ -93,7 +122,10 @@ if __name__ == "__main__":
     parser.add_argument("compiler", choices=["ldc2", "dmd"])
     parser.add_argument("--trials", type=int, default=7)
     parser.add_argument("--reps", type=int, default=2000)
-    parser.add_argument("--count", action="store_true", help="instrument native allocations on Linux")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--count", action="store_true", help="instrument native allocations on Linux")
+    mode.add_argument("--check-matrices", action="store_true",
+                      help="verify native matrix calls on Linux without reporting timings")
     args = parser.parse_args()
     if args.trials < 1 or not 0 < args.reps < 2**31 or args.reps % 2:
         parser.error("Use positive trials and a positive even 32-bit repetition count")
@@ -103,4 +135,9 @@ if __name__ == "__main__":
             if not sys.platform.startswith("linux"):
                 parser.error("--count requires Linux with glibc and GNU ld")
             instrument(tmp)
-        measure(args, *build(tmp, args.compiler, args.count))
+        if args.check_matrices:
+            if not sys.platform.startswith("linux"):
+                parser.error("--check-matrices requires Linux with GNU ld")
+            check_matrices(*build(tmp, args.compiler, False, trace=True), args.reps)
+        else:
+            measure(args, *build(tmp, args.compiler, args.count))

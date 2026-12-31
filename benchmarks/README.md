@@ -28,9 +28,9 @@ python3 benchmarks/run.py dmd --count --trials 1
 
 ## Method
 
-Both drivers solve a 64-variable box problem with identity P and A.
+Both drivers start with a 64-variable box problem with identity P and A.
 They use OSQP defaults with logging off and absolute and relative tolerances
-of 1e-6. Updates alternate between two settings for every variable. The
+of 1e-6. Vector updates alternate between two settings for every variable. The
 first uses a linear cost of -0.25 and an upper bound of 1. The second uses
 a cost of -2 and an upper bound of 0.75. Lower bounds stay at zero. Every solve
 checks the status and all 64 primal and dual values with tolerance 1e-5.
@@ -52,6 +52,33 @@ These checks stay active in optimized builds.
 - **batch** and **batch-combined** perform the corresponding updates and
   a solve on each iteration. These workloads and **solve** include the
   result checks in the timed loop.
+- **matrix-p** and **matrix-a** alternate the selected matrix between I
+  and 8I. The other matrix stays at I. The D driver calls `tryUpdateP` or
+  `tryUpdateA`. The **-paired** variants make the same change with
+  `tryUpdateMatrices`, passing the unchanged values as well. C uses
+  `osqp_update_data_mat` with one or both value arrays. Each call includes
+  the native refactorization.
+
+The matrix workloads keep the cost at -0.25 and bounds at [0, 1]. Both
+drivers restore the identity matrices after warm-up and check the final
+solution outside the timer. With P = 8I each variable has optimum 1/32
+and zero dual value. With A = 8I the upper bound is active at 1/8 and
+the dual value is 1/64. These checks verify the final solution. Passing
+the unchanged matrix again produces the same solution as omitting it.
+
+On Linux with GNU ld, verify the sequence of calls separately.
+
+```sh
+python3 benchmarks/run.py ldc2 --check-matrices --reps 100
+python3 benchmarks/run.py dmd --check-matrices --reps 100
+```
+
+This check links [a tracing function](trace_matrices.c) into temporary
+copies of both drivers. It checks every call to `osqp_update_data_mat`
+during warm-up, the identity reset and the update loop. Each matrix must
+either supply the expected 64 diagonal values or be omitted with null
+pointers and a zero count. The check reports no timings. Normal timing
+and allocation runs use drivers built without tracing.
 
 Each sample runs in a fresh process with 50 warm-up iterations. The default
 is the median of seven trials of 2,000 operations, reversing the order of
@@ -76,6 +103,8 @@ built-in backend, doubles, 64-bit indices, default release build.
 Times are median microseconds per operation with `--trials 21` and 2,000
 operations per trial. Each D compiler run included a fresh C baseline.
 
+### Setup, vector updates and solves
+
 | Operation | C alongside LDC | LDC 1.43.0 | C alongside DMD | DMD 2.114.0 |
 | --- | ---: | ---: | ---: | ---: |
 | Setup and cleanup | 25.132 | 25.186 | 25.132 | 25.872 |
@@ -93,6 +122,25 @@ with each D compiler. An earlier seven-trial run gave the opposite result
 with LDC. Including the solve, the 21-trial medians differed by about 1%
 or less in either direction. The C entries for both output modes reuse
 the same measurement because C reads native results in place.
+
+### Matrix updates
+
+These measurements come from a separate run on the same machine. Each
+pair of rows makes the same change to one diagonal matrix.
+
+| Operation | C alongside LDC | LDC 1.43.0 | C alongside DMD | DMD 2.114.0 |
+| --- | ---: | ---: | ---: | ---: |
+| Change P, pass only P | 13.595 | 13.883 | 13.339 | 13.470 |
+| Change P, pass both | 13.452 | 13.227 | 13.142 | 13.298 |
+| Change A, pass only A | 13.754 | 14.905 | 13.531 | 14.444 |
+| Change A, pass both | 14.556 | 14.415 | 13.432 | 13.504 |
+
+The single-matrix methods let the caller discard the other value array.
+They still require a native refactorization. In this run the D medians
+were 1–7% higher when passing only one matrix. Timings vary with system
+load and sparsity, so benchmark your own problem before assuming a speedup.
+
+### Allocations
 
 On this fixture setup issued 132 native allocation calls requesting
 66,840 bytes per workspace in both C and D. Updates and repeated solves
