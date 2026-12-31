@@ -6,7 +6,7 @@
     "path": "README.md",
     "title": "Overview",
     "intro": "site/intro.html",
-    "startAt": "a-first-solve"
+    "startAt": "build-and-run"
   },
   "guides": [
     { "path": "docs/installation.md", "title": "Installation", "icon": "terminal" },
@@ -25,6 +25,7 @@
   ],
   "project": [
     { "path": "CHANGELOG.md", "title": "Changelog", "icon": "history" },
+    { "path": "CONTRIBUTING.md", "title": "Contributing", "icon": "branch" },
     { "path": "docs/0.2.0.md", "title": "0.2.0 release checklist", "slug": "release", "icon": "branch" },
     { "path": "site/README.md", "title": "Build the docs", "slug": "preview", "icon": "terminal" }
   ]
