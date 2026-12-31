@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-31)
 
 This release adds three ways to update a problem without rebuilding the
 solver. Existing calls still work. The native dependency remains OSQP 1.0.0.
