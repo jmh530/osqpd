@@ -21,7 +21,7 @@
   ],
   "project": [
     { "path": "CHANGELOG.md", "title": "Changelog", "icon": "history" },
-    { "path": "docs/0.1.0.md", "title": "0.1.0 release checklist", "slug": "release", "icon": "branch" },
+    { "path": "docs/0.2.0.md", "title": "0.2.0 release checklist", "slug": "release", "icon": "branch" },
     { "path": "site/README.md", "title": "Build the docs", "slug": "preview", "icon": "terminal" }
   ]
 }

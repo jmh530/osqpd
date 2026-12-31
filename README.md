@@ -301,7 +301,7 @@ if (info.status == SolveStatus.solved)
 - [Preview the documentation site](site/README.md) or [generate just the API reference](docs/native.md#build-the-api-reference) with your installed headers.
 - [Native interface notes](docs/native.md) explain ImportC, ABI checks and ownership.
   Use `import osqpd.raw;` to access the [OSQP C API](https://osqp.org/docs/interfaces/C.html).
-- The [0.1.0 release checklist](docs/0.1.0.md) includes native sanitizer checks.
+- The [0.2.0 release checklist](docs/0.2.0.md) covers compatibility, packaging and native sanitizer checks.
 
 ## License
 
