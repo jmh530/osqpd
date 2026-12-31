@@ -3,6 +3,10 @@
 [![Tests on master](https://github.com/jmh530/osqpd/actions/workflows/test.yml/badge.svg?branch=master&event=push)](https://github.com/jmh530/osqpd/actions/workflows/test.yml?query=branch%3Amaster)
 [![DUB version](https://img.shields.io/dub/v/osqpd.svg)](https://code.dlang.org/packages/osqpd)
 
+**[Documentation website](https://jmh530.github.io/osqpd/)** ·
+[Installation guide](docs/installation.md) ·
+[API reference](https://jmh530.github.io/osqpd/osqpd.html)
+
 Solve convex quadratic programs in D with [OSQP 1.0.0](https://github.com/osqp/osqp/tree/v1.0.0).
 Pass ordinary D slices to solve a problem once, or keep a solver open when
 the coefficients or bounds change. The wrapper uses Phobos and a separately
@@ -15,8 +19,6 @@ subject to  lower <= A x <= upper
 
 [Build and run](#build-and-run) · [Reuse a solver](#reuse-a-solver) ·
 [Results and errors](#results-and-errors) · [Problem data](#problem-data) ·
-[Installation guide](docs/installation.md) · [Documentation](https://jmh530.github.io/osqpd/) ·
-[API reference](https://jmh530.github.io/osqpd/osqpd.html) ·
 [Changelog](CHANGELOG.md)
 
 ## A first solve
