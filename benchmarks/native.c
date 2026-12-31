@@ -49,6 +49,7 @@ static void solve(OSQPSolver *solver, double expected_x, double expected_y, int 
 int main(int argc, char **argv) {
     CHECK(argc == 3 && !strcmp(osqp_version(), "1.0.0") && sizeof(OSQPFloat) == 8);
     int create = !strcmp(argv[1], "setup");
+    int tune = !strcmp(argv[1], "settings");
     int combined = !strcmp(argv[1], "update-combined") || !strcmp(argv[1], "batch-combined");
     int update = combined || !strcmp(argv[1], "update") || !strcmp(argv[1], "batch");
     int run = !strcmp(argv[1], "solve") || !strcmp(argv[1], "batch") || !strcmp(argv[1], "batch-combined");
@@ -61,7 +62,7 @@ int main(int argc, char **argv) {
     int expanded = !strcmp(suffix, "-expanded");
     CHECK(!*suffix || paired || indexed || expanded);
     int reps = atoi(argv[2]);
-    CHECK((create || update || run || change_p || change_a) && reps > 0 && !(reps % 2));
+    CHECK((create || tune || update || run || change_p || change_a) && reps > 0 && !(reps % 2));
     for (int i = 0; i < n; ++i) {
         offsets[i] = i;
         ones[i] = upper[0][i] = 1;
@@ -77,6 +78,8 @@ int main(int argc, char **argv) {
     osqp_set_default_settings(&settings);
     settings.verbose = 0;
     settings.eps_abs = settings.eps_rel = 1e-6;
+    OSQPSettings limited = settings;
+    limited.max_iter = 1;
     NativeCounts start = {0}, end = {0};
 #ifdef COUNT_NATIVE
     NativeCounts initial = osqpd_counts();
@@ -86,6 +89,7 @@ int main(int argc, char **argv) {
     for (int pass = 0; pass < 2; ++pass) {
         int count = pass ? reps : 50;
         /* Undo the warm-up so the final check depends on the timed updates. */
+        if (pass && tune) CHECK(!osqp_update_settings(solver, &settings));
         if (pass && update && !run)
             CHECK(!osqp_update_data_vec(solver, cost[0], lower, upper[0]));
         if (pass && (change_p || change_a))
@@ -97,6 +101,10 @@ int main(int argc, char **argv) {
         for (int i = 0; i < count; ++i) {
             if (create) {
                 CHECK(!osqp_cleanup(setup()));
+                continue;
+            }
+            if (tune) {
+                CHECK(!osqp_update_settings(solver, i % 2 ? &limited : &settings));
                 continue;
             }
             if (change_p || change_a) {
@@ -125,6 +133,11 @@ int main(int argc, char **argv) {
     }
     if (!run) {
         if (create) solver = setup();
+        if (tune) {
+            CHECK(!osqp_solve(solver));
+            CHECK(solver->info->status_val == OSQP_MAX_ITER_REACHED);
+            CHECK(!osqp_update_settings(solver, &settings));
+        }
         if (change_p) solve(solver, .25 / 8, 0, indexed || expanded);
         else if (change_a) solve(solver, 1.0 / 8, (.25 - 1.0 / 8) / 8, indexed || expanded);
         else solve(solver, update ? .75 : .25, update ? 1.25 : 0, 0);
