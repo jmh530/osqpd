@@ -14,3 +14,4 @@ dub.selections.json
 /tests/numerical/osqpd-numerical
 /example/osqpd-example
 /example/buffers/osqpd-buffers
+/example/settings/osqpd-settings

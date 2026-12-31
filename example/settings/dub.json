@@ -1,0 +1,8 @@
+{
+    "name": "osqpd-settings",
+    "dependencies": {
+        "osqpd": {
+            "path": "../.."
+        }
+    }
+}

@@ -196,6 +196,7 @@ dub test --compiler=ldc2 --skip-registry=all
 dub run --root=tests/numerical --compiler=ldc2 --skip-registry=all
 dub run --root=example --compiler=ldc2 --skip-registry=all
 dub run --root=example/buffers --compiler=ldc2 --skip-registry=all
+dub run --root=example/settings --compiler=ldc2 --skip-registry=all
 dub run --root=tests/consumer --compiler=ldc2 --skip-registry=all
 ```
 
@@ -206,7 +207,7 @@ python3 tests/run.py ldc2
 
 On Windows use `python` in an x64 developer shell. The Python 3 runner
 compares the C and D probes and checks lifetime annotations with DIP1000.
-It runs the unit, numerical and ownership tests, executes both examples
+It runs the unit, numerical and ownership tests, executes all three examples
 and builds a fresh consumer outside the repository. Some negative tests
 intentionally trigger OSQP diagnostics about a nonconvex setup and a
 non-quasidefinite update. Check the test process exit status.
