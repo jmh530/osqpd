@@ -171,8 +171,11 @@ and [solution storage](https://github.com/osqp/osqp/blob/v1.0.0/src/auxil.c).
   uses each position directly as an array index. The wrapper checks that
   positions are in range and strictly increasing before entering C. This
   rules out duplicates in one pass without allocating scratch space. OSQP
-  borrows both slices during the call. Two empty slices skip the call even
-  if the matrix has stored entries. With scaling enabled, OSQP rescales
+  borrows the slices during the call. For a [combined indexed update](reuse.md#update-selected-entries-together),
+  the wrapper validates both pairs before calling `osqp_update_data_mat`
+  once. An empty pair becomes two null pointers and a zero count, even
+  for empty slices of existing arrays. If neither matrix has changes,
+  the wrapper skips the call. With scaling enabled, OSQP rescales
   the problem and updates the full linear system after an indexed change.
 - Call `solver.updateBounds(newLower, currentUpper)` to change only the
   lower bounds. Passing both sides lets D check their ordering without

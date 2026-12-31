@@ -41,6 +41,7 @@ The solver stays open, but OSQP [resets the iterates to zero](#choose-a-starting
 | Quadratic cost | `updateP(pValues)` | Stored upper triangle in the original order |
 | Constraints | `updateA(aValues)` | Stored values of A in the original order |
 | Both matrices | `updateMatrices(pValues, aValues)` | Both value arrays for a single refactorization |
+| Selected entries of both matrices | [`updateMatrices(pValues, pPositions, aValues, aPositions)`](#update-selected-entries-together) | Values and positions for each matrix (development version) |
 
 Keep track of the current bounds if you change one side at a time.
 `problem.upper` above still contains the original upper bounds. If you
@@ -94,11 +95,33 @@ Indexed changes save you from assembling the entire array. OSQP still
 refactors the linear system. Keep P positive semidefinite after every
 update. A successful update does not establish convexity.
 
-The [runnable example](../example/source/app.d) follows this sequence.
-From a [configured checkout](installation.md#work-from-a-local-checkout),
-run `dub run --root=example`. Combined vector updates and separate or indexed
-matrix updates require osqpd 0.2.0 or later. With 0.1.x, update the cost and bounds
-separately and pass both matrices to `updateMatrices`.
+Combined vector updates and separate or indexed updates to one matrix
+require osqpd 0.2.0 or later. With 0.1.x, update the cost and bounds
+separately and pass both full value arrays to `updateMatrices`.
+
+## Update selected entries together
+
+**Development version.** When both matrices change, you can save one
+refactorization. Replace the `updateA` and `updateP` calls in the previous
+example with a single call. Keep the two separate calls with osqpd 0.2.0.
+
+```d
+solver.updateMatrices(
+    [4], [0],         // P: double the first diagonal entry
+    [1, 1], [0, 2]);  // A: restore the original equality
+```
+
+The solution is still approximately `[0.333333, 0.666667]`. Each matrix
+has its own list of positions. The lists can have different lengths.
+Pass two empty slices for either matrix to keep all its values. If both
+pairs are empty, an open solver skips the native call.
+
+Both `updateMatrices` and `tryUpdateMatrices` validate all four slices
+before changing either matrix. If OSQP fails during refactorization,
+the solver closes. See [Recover from a failed call](results.md#recover-from-a-failed-call).
+
+Run the [complete example](../example/source/app.d) with `dub run --root=example`
+from a [development checkout](installation.md#work-from-a-local-checkout).
 
 ## Choose a starting point
 

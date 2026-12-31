@@ -2,6 +2,7 @@ module app;
 
 import osqpd;
 import std.exception : enforce;
+import std.math : abs;
 import std.stdio : writeln;
 
 void main()
@@ -45,9 +46,10 @@ void main()
 
     // Restore the original equality and double the first diagonal entry of P.
     // The equality coefficients occupy positions 0 and 2 in A's value array.
-    solver.updateA([1, 1], [0, 2]);
-    solver.updateP([4], [0]);
+    solver.updateMatrices([4], [0], [1, 1], [0, 2]);
     auto weighted = solver.solve();
     enforce(weighted.status == SolveStatus.solved, "Expected a weighted optimum");
-    writeln("After indexed updates, x = ", weighted.x); // [1/3, 2/3]
+    enforce(abs(weighted.x[0] - 1.0 / 3) < 1e-6 && abs(weighted.x[1] - 2.0 / 3) < 1e-6,
+        "Unexpected shares after updating P and A");
+    writeln("After updating P and A together, x = ", weighted.x); // [1/3, 2/3]
 }

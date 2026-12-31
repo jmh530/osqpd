@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+Change selected entries of P and A in one refactorization with
+`solver.updateMatrices(pValues, pPositions, aValues, aPositions)` or
+its nonthrowing `tryUpdateMatrices` counterpart. The existing two-array
+overload still replaces all stored values. See
+[Update selected entries together](docs/reuse.md#update-selected-entries-together).
+
+If you store either method as a delegate, replace `auto` with an explicit
+type so D can select the two-array overload. Direct calls need no changes.
+
+```d
+alias Values = const(double)[];
+alias FullUpdate = void delegate(scope Values, scope Values) @safe;
+alias TryFullUpdate = ApiStatus delegate(scope Values, scope Values) @safe nothrow @nogc;
+
+FullUpdate update = &solver.updateMatrices;
+TryFullUpdate tryUpdate = &solver.tryUpdateMatrices;
+```
+
 Get an editable copy with `Settings next = solver.settings;` and apply
 changes with `solver.updateSettings(next)`. You can change tolerances,
 iteration and time limits, logging, polishing and warm starting while keeping
