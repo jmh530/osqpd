@@ -12,14 +12,13 @@ version (CountNative) import counts : osqpd_counts;
 private enum n = 64;
 
 private void check(scope const(double)[] x, scope const(double)[] y,
-    SolveStatus status, bool which)
+    SolveStatus status, double expectedX, double expectedY)
 {
     if (status != SolveStatus.solved || x.length != n || y.length != n)
         throw new Exception("Unexpected solve outcome");
     foreach (i; 0 .. n)
     {
-        if (!(abs(x[i] - (which ? .75 : .25)) < 1e-5 &&
-            abs(y[i] - (which ? 1.25 : 0)) < 1e-5))
+        if (!(abs(x[i] - expectedX) < 1e-5 && abs(y[i] - expectedY) < 1e-5))
             throw new Exception("Unexpected primal or dual value");
     }
 }
@@ -30,12 +29,15 @@ private void measure(bool owned)(string stage, int reps)
     const combined = stage == "update-combined" || stage == "batch-combined";
     const update = combined || stage == "update" || stage == "batch";
     const run = stage == "solve" || stage == "batch" || stage == "batch-combined";
-    if (!(create || update || run) || reps <= 0 || reps % 2)
+    const changeP = stage == "matrix-p" || stage == "matrix-p-paired";
+    const changeA = stage == "matrix-a" || stage == "matrix-a-paired";
+    const paired = stage == "matrix-p-paired" || stage == "matrix-a-paired";
+    if (!(create || update || run || changeP || changeA) || reps <= 0 || reps % 2)
         throw new Exception("Expected a known workload and a positive even count");
 
     Index[n + 1] offsets;
     foreach (i, ref v; offsets) v = cast(Index) i;
-    double[n] ones = 1, lower = 0, x, y;
+    double[n] ones = 1, eights = 8, lower = 0, x, y;
     double[n][2] cost, upper;
     cost[0][] = -.25;
     cost[1][] = -2;
@@ -57,6 +59,8 @@ private void measure(bool owned)(string stage, int reps)
         // Undo the warm-up so the final check depends on the timed updates.
         if (pass && update && !run)
             solver.tryUpdateVectors(cost[0][], lower[], upper[0][]).check();
+        if (pass && (changeP || changeA))
+            solver.tryUpdateMatrices(ones[], ones[]).check();
         version (CountNative) const start = osqpd_counts();
         const allocated = GC.allocatedInCurrentThread();
         const before = MonoTime.currTime();
@@ -66,6 +70,17 @@ private void measure(bool owned)(string stage, int reps)
             {
                 solver.trySetup(problem, settings).check();
                 solver.close();
+                continue;
+            }
+            if (changeP || changeA)
+            {
+                auto values = i % 2 ? eights[] : ones[];
+                if (paired)
+                    solver.tryUpdateMatrices(changeP ? values : ones[], changeA ? values : ones[]).check();
+                else if (changeP)
+                    solver.tryUpdateP(values).check();
+                else
+                    solver.tryUpdateA(values).check();
                 continue;
             }
             const which = update && (i % 2);
@@ -81,13 +96,13 @@ private void measure(bool owned)(string stage, int reps)
                 static if (owned)
                 {
                     auto result = solver.solve();
-                    check(result.x, result.y, result.status, which);
+                    check(result.x, result.y, result.status, which ? .75 : .25, which ? 1.25 : 0);
                 }
                 else
                 {
                     SolveInfo info;
                     solver.trySolveInto(x[], y[], info).check();
-                    check(x[], y[], info.status, which);
+                    check(x[], y[], info.status, which ? .75 : .25, which ? 1.25 : 0);
                 }
             }
         }
@@ -104,7 +119,9 @@ private void measure(bool owned)(string stage, int reps)
     {
         if (create) solver.trySetup(problem, settings).check();
         auto info = solver.solveInto(x[], y[]);
-        check(x[], y[], info.status, update);
+        if (changeP) check(x[], y[], info.status, .25 / 8, 0);
+        else if (changeA) check(x[], y[], info.status, 1.0 / 8, (.25 - 1.0 / 8) / 8);
+        else check(x[], y[], info.status, update ? .75 : .25, update ? 1.25 : 0);
     }
     solver.close();
     version (CountNative)

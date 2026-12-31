@@ -154,6 +154,12 @@ and [solution storage](https://github.com/osqp/osqp/blob/v1.0.0/src/auxil.c).
 - Data updates copy new inputs. A native refactorization can fail after
   a matrix or bounds update has already taken effect. The owner closes
   on native update failure. Wrapper rejection occurs before mutation.
+- For `updateP` and `updateA`, the wrapper passes a null value pointer for
+  the matrix to keep. OSQP 1.0.0 treats a zero count with a non-null pointer
+  as a full replacement. If the selected matrix has no stored entries,
+  an empty slice succeeds without a native call. Otherwise QDLDL refactors
+  the system even when only one matrix changes. Use `updateMatrices` for
+  simultaneous changes to avoid a second refactorization.
 - Call `solver.updateBounds(newLower, currentUpper)` to change only the
   lower bounds. Passing both sides lets D check their ordering without
   holding two extra vectors. Native validation and a failed refactorization

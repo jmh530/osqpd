@@ -87,7 +87,8 @@ to compile it with the wrapper sources from `v0.1.0`.
 From an [osqpd checkout](docs/installation.md#work-from-a-local-checkout),
 run `dub run --root=example --compiler=ldc2 --skip-registry=all`. Substitute
 `dmd` for `ldc2` to use DMD. The [example](example/source/app.d) solves the
-problem above, changes the cost and then makes the bounds infeasible.
+problem above, changes the cost and makes the bounds infeasible. It then
+restores feasibility and changes each matrix in turn.
 
 ## Reuse a solver
 
@@ -120,15 +121,24 @@ arrays after setup. Updates affect the workspace and leave the original
   Use `tryUpdateVectors` to get an `ApiStatus` without throwing. Both methods
   are available in the development version. With v0.1.0, call `updateCost`
   and `updateBounds` separately.
-- `updateMatrices(pValues, aValues)` replaces both value arrays in their
-  original CSC order. Include explicit zeros at setup for positions that
-  may become nonzero later. To change the sparsity pattern, dimensions or
-  settings, close the solver and set it up again.
+- `updateP(pValues)` replaces the upper triangle of P and keeps the current A.
+  `updateA(aValues)` replaces A and keeps the current P. The development
+  version provides both methods and their `tryUpdateP` and `tryUpdateA` forms.
+  If the selected matrix has no stored entries, pass an empty slice.
+  The call succeeds without entering OSQP or refactoring the system.
+- Use `updateMatrices(pValues, aValues)` when both matrices change or when
+  using v0.1.0. Updating both matrices together takes one refactorization.
 - Warm starting is on by default. Calling `warmStart(x)`, `warmStart(null, y)`
   or `warmStart(x, y)` supplies iterates and enables warm starting even if
   you disabled it at setup. An omitted iterate keeps its
   current value. `coldStart()` zeros the iterates for the next solve
   and preserves the warm-start setting.
+
+For each matrix you update, supply one finite value per stored entry in
+the original CSC order. Include explicit zeros at setup for positions that
+may become nonzero later. You must keep P positive semidefinite. A successful
+update does not establish convexity. To change the sparsity pattern,
+dimensions or settings, close the solver and set it up again.
 
 A local `Solver` releases its workspace on scope exit. You can also call
 `close()` repeatedly. Transfer ownership with `std.algorithm.mutation.move`.

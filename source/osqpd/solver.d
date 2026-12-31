@@ -466,9 +466,57 @@ struct Solver
     }
 
     /**
-    Replace all stored coefficients in the original CSC order. Supply both
-    arrays even if only one changed. A stored entry may become zero or vice
-    versa. Adding or removing an entry requires a new setup.
+    Replace the quadratic cost matrix P and keep the current A.
+
+    Params:
+        pValues = One finite value per stored entry of the upper triangle
+            of P, in the original CSC order. P must remain positive semidefinite.
+    Throws: `OsqpException` for a closed solver, invalid values or failed refactorization.
+    */
+    void updateP(scope const(double)[] pValues) @safe
+    {
+        tryUpdateP(pValues).check();
+    }
+
+    /// Replace P as in `updateP` and return the API status. An empty slice is
+    /// valid only if P has no stored entries. Native failure closes the solver.
+    ApiStatus tryUpdateP(scope const(double)[] pValues) @trusted nothrow @nogc
+    {
+        if (!isOpen) return ApiStatus("Solver is closed");
+        if (pValues.length != pCount || !finite(pValues))
+            return ApiStatus("Expected finite values for the original P pattern");
+        if (!pCount) return ApiStatus.init;
+        return replaceMatrices(pValues, null);
+    }
+
+    /**
+    Replace the constraint matrix A and keep the current P.
+
+    Params:
+        aValues = One finite value per stored entry of A, in the original CSC order.
+    Throws: `OsqpException` for a closed solver, invalid values or failed refactorization.
+    */
+    void updateA(scope const(double)[] aValues) @safe
+    {
+        tryUpdateA(aValues).check();
+    }
+
+    /// Replace A as in `updateA` and return the API status. An empty slice is
+    /// valid only if A has no stored entries. Native failure closes the solver.
+    ApiStatus tryUpdateA(scope const(double)[] aValues) @trusted nothrow @nogc
+    {
+        if (!isOpen) return ApiStatus("Solver is closed");
+        if (aValues.length != aCount || !finite(aValues))
+            return ApiStatus("Expected finite values for the original A pattern");
+        if (!aCount) return ApiStatus.init;
+        return replaceMatrices(null, aValues);
+    }
+
+    /**
+    Replace both matrices in one refactorization. Use `updateP` or `updateA`
+    when only one changes. All three methods preserve the original CSC
+    patterns. A stored entry may become zero or vice versa. Adding or
+    removing an entry requires a new setup.
 
     Params:
         pValues = Finite values for the upper triangle of P, in the original
@@ -490,9 +538,18 @@ struct Solver
         if (pValues.length != pCount || aValues.length != aCount ||
             !finite(pValues) || !finite(aValues))
             return ApiStatus("Expected finite values for the original P and A patterns");
+        return replaceMatrices(pValues, aValues);
+    }
+
+    // The caller has checked the workspace and the full length of each
+    // replacement. OSQP 1.0.0 needs a null pointer to skip a matrix, even
+    // when the count is zero.
+    private ApiStatus replaceMatrices(scope const(double)[] pValues, scope const(double)[] aValues)
+        @system nothrow @nogc
+    {
         return updated(native!(c.osqp_update_data_mat)(handle,
-            pCount ? pValues.ptr : null, null, cast(Index) pCount,
-            aCount ? aValues.ptr : null, null, cast(Index) aCount));
+            pValues.length ? pValues.ptr : null, null, cast(Index) pValues.length,
+            aValues.length ? aValues.ptr : null, null, cast(Index) aValues.length));
     }
 
     // A failed native refactorization may have already modified the workspace.
@@ -920,6 +977,46 @@ struct Solver
     assert(!s.tryUpdateMatrices([1], [1]).ok);
     assert(s.trySetup(p, accurate()).ok);
     assert(abs(s.solve().x[0] - 1) < 1e-6);
+}
+
+@safe unittest
+{
+    import std.exception : assertThrown;
+    import std.math : abs;
+    auto p = exampleProblem();
+    auto s = Solver(p, accurate());
+    assert(!s.tryUpdateP(null).ok && !s.tryUpdateA(null).ok);
+    assert(!s.tryUpdateP(p.A.values).ok && !s.tryUpdateA(p.P.values).ok);
+    assertThrown!OsqpException(s.updateP([4, double.nan, 2]));
+    assertThrown!OsqpException(s.updateA([1, 1, 1, double.infinity]));
+    assert(s.isOpen && abs(s.solve().objective - 1.88) < 1e-6);
+
+    // Zero A so the constraints cannot mask the negative pivots in P.
+    s.updateA([0, 0, 0, 0]);
+    auto failed = s.tryUpdateP([-100, 0, -100]);
+    assert(!failed.ok && failed.nativeCode != 0 && !s.isOpen);
+    assert(!s.tryUpdateP(p.P.values).ok && !s.tryUpdateA(p.A.values).ok);
+    assertThrown!OsqpException(s.updateP(p.P.values));
+    assertThrown!OsqpException(s.updateA(p.A.values));
+    assert(s.trySetup(p, accurate()).ok);
+}
+
+@safe unittest
+{
+    import std.math : abs;
+    auto empty = CscView.fromColumns(1, [0, 0], null, null);
+    auto diagonal = CscView.diagonal([1]);
+    auto linear = Solver(Problem(empty, [-1], diagonal, [0], [1]), accurate());
+    assert(!linear.tryUpdateP([1]).ok);
+    linear.updateP(diagonal.values[0 .. 0]);
+    linear.updateA([2]);
+    assert(abs(linear.solve().x[0] - .5) < 1e-6);
+
+    auto free = Solver(Problem.unconstrained(diagonal, [-1]), accurate());
+    assert(!free.tryUpdateA([1]).ok);
+    free.updateA(diagonal.values[0 .. 0]);
+    free.updateP([4]);
+    assert(abs(free.solve().x[0] - .25) < 1e-6);
 }
 
 @safe unittest
