@@ -109,12 +109,11 @@ For an existing DUB project, run just this command from the project directory.
 dub add osqpd
 ```
 
-If 0.2.0 is still pending on the [DUB registry](https://code.dlang.org/packages/osqpd),
-use a [local path dependency](#work-from-a-local-checkout) to try the new solver methods.
-The first example also works with 0.1.x.
+### Upgrade from 0.1.x
 
-To select the 0.2.x series, merge this entry into your project's `dub.json`.
-If you're upgrading from 0.1.x, replace the previous version constraint.
+To use the [0.2.x releases](https://code.dlang.org/packages/osqpd), update
+the `osqpd` entry in your project's `dub.json`. Keep your other dependencies
+and your existing OSQP 1.0.0 installation.
 
 ```json
 {
@@ -124,14 +123,16 @@ If you're upgrading from 0.1.x, replace the previous version constraint.
 }
 ```
 
-Run `dub upgrade osqpd` to refresh an existing selection, then `dub run`.
+Run `dub upgrade osqpd` to refresh the selection, then `dub run`. Existing
+solve calls still work. See the [changelog](../CHANGELOG.md) for the new
+ways to update a solver.
 
 ## Build without DUB
 
 Save the [first example](../README.md#a-first-solve) as `app.d` in an empty directory.
-Run the following commands from that directory to put the 0.2.0 release
-in the `osqpd` subdirectory. To build from `master` before the release is
-tagged, run only the clone command.
+Run these commands from that directory to put the 0.2.0 release in the
+`osqpd` subdirectory. For the development version on `master`, run only
+the clone command.
 
 ```sh
 git clone https://github.com/jmh530/osqpd.git

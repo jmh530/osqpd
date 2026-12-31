@@ -77,8 +77,8 @@ dub add osqpd
 For a [new project](docs/installation.md#use-dub), save the
 [first example](#a-first-solve) as `source/app.d` and run `dub run`.
 To select the 0.2.x series, use `"osqpd": "~>0.2.0"` under `dependencies`
-in `dub.json`. If 0.2.0 is not yet on DUB, use a
-[local checkout](docs/installation.md#work-from-a-local-checkout) to try the new solver methods.
+in `dub.json`. See [upgrading from 0.1.x](docs/installation.md#upgrade-from-01x)
+if your project already uses osqpd.
 
 ### Build without DUB
 
