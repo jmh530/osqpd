@@ -24,10 +24,10 @@ static double now(void) {
 #endif
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "Failed: %s\n", #expr); exit(1); } } while (0)
-enum { n = 64 };
+enum { n = 64, stride = 8 };
 static OSQPCscMatrix I;
-static OSQPInt offsets[n + 1];
-static OSQPFloat ones[n], eights[n], cost[2][n], lower[n], upper[2][n];
+static OSQPInt offsets[n + 1], positions[n / stride];
+static OSQPFloat ones[n], eights[n], mixed[n], cost[2][n], lower[n], upper[2][n];
 static OSQPSettings settings;
 
 static OSQPSolver *setup(void) {
@@ -36,12 +36,13 @@ static OSQPSolver *setup(void) {
     return solver;
 }
 
-static void solve(OSQPSolver *solver, double expected_x, double expected_y) {
+static void solve(OSQPSolver *solver, double expected_x, double expected_y, int subset) {
     CHECK(!osqp_solve(solver));
     CHECK(solver->info->status_val == OSQP_SOLVED);
     for (int i = 0; i < n; ++i) {
-        CHECK(fabs(solver->solution->x[i] - expected_x) < 1e-5);
-        CHECK(fabs(solver->solution->y[i] - expected_y) < 1e-5);
+        int unchanged = subset && i % stride;
+        CHECK(fabs(solver->solution->x[i] - (unchanged ? .25 : expected_x)) < 1e-5);
+        CHECK(fabs(solver->solution->y[i] - (unchanged ? 0 : expected_y)) < 1e-5);
     }
 }
 
@@ -51,15 +52,22 @@ int main(int argc, char **argv) {
     int combined = !strcmp(argv[1], "update-combined") || !strcmp(argv[1], "batch-combined");
     int update = combined || !strcmp(argv[1], "update") || !strcmp(argv[1], "batch");
     int run = !strcmp(argv[1], "solve") || !strcmp(argv[1], "batch") || !strcmp(argv[1], "batch-combined");
-    int change_p = !strcmp(argv[1], "matrix-p") || !strcmp(argv[1], "matrix-p-paired");
-    int change_a = !strcmp(argv[1], "matrix-a") || !strcmp(argv[1], "matrix-a-paired");
-    int paired = !strcmp(argv[1], "matrix-p-paired") || !strcmp(argv[1], "matrix-a-paired");
+    const size_t prefix = strlen("matrix-p");
+    int change_p = !strncmp(argv[1], "matrix-p", prefix);
+    int change_a = !strncmp(argv[1], "matrix-a", prefix);
+    const char *suffix = change_p || change_a ? argv[1] + prefix : "";
+    int paired = !strcmp(suffix, "-paired");
+    int indexed = !strcmp(suffix, "-indexed");
+    int expanded = !strcmp(suffix, "-expanded");
+    CHECK(!*suffix || paired || indexed || expanded);
     int reps = atoi(argv[2]);
     CHECK((create || update || run || change_p || change_a) && reps > 0 && !(reps % 2));
     for (int i = 0; i < n; ++i) {
         offsets[i] = i;
         ones[i] = upper[0][i] = 1;
         eights[i] = 8;
+        mixed[i] = i % stride ? 1 : 8;
+        if (!(i % stride)) positions[i / stride] = i;
         upper[1][i] = .75;
         cost[0][i] = -.25;
         cost[1][i] = -2;
@@ -92,10 +100,13 @@ int main(int argc, char **argv) {
                 continue;
             }
             if (change_p || change_a) {
-                const OSQPFloat *values = i % 2 ? eights : ones;
+                const OSQPFloat *values = i % 2 ? (expanded ? mixed : eights) : ones;
+                const OSQPInt *indices = indexed ? positions : NULL;
+                OSQPInt length = indexed ? n / stride : n;
                 const OSQPFloat *p = change_p ? values : (paired ? ones : NULL);
                 const OSQPFloat *a = change_a ? values : (paired ? ones : NULL);
-                CHECK(!osqp_update_data_mat(solver, p, NULL, p ? n : 0, a, NULL, a ? n : 0));
+                CHECK(!osqp_update_data_mat(solver, p, p ? indices : NULL, p ? length : 0,
+                                            a, a ? indices : NULL, a ? length : 0));
                 continue;
             }
             int which = update && (i % 2);
@@ -105,7 +116,7 @@ int main(int argc, char **argv) {
                 CHECK(!osqp_update_data_vec(solver, cost[which], NULL, NULL));
                 CHECK(!osqp_update_data_vec(solver, NULL, lower, upper[which]));
             }
-            if (run) solve(solver, which ? .75 : .25, which ? 1.25 : 0);
+            if (run) solve(solver, which ? .75 : .25, which ? 1.25 : 0, 0);
         }
         elapsed = now() - before;
 #ifdef COUNT_NATIVE
@@ -114,9 +125,9 @@ int main(int argc, char **argv) {
     }
     if (!run) {
         if (create) solver = setup();
-        if (change_p) solve(solver, .25 / 8, 0);
-        else if (change_a) solve(solver, 1.0 / 8, (.25 - 1.0 / 8) / 8);
-        else solve(solver, update ? .75 : .25, update ? 1.25 : 0);
+        if (change_p) solve(solver, .25 / 8, 0, indexed || expanded);
+        else if (change_a) solve(solver, 1.0 / 8, (.25 - 1.0 / 8) / 8, indexed || expanded);
+        else solve(solver, update ? .75 : .25, update ? 1.25 : 0, 0);
     }
     CHECK(!osqp_cleanup(solver));
 #ifdef COUNT_NATIVE
