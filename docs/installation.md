@@ -109,26 +109,33 @@ For an existing DUB project, run just this command from the project directory.
 dub add osqpd
 ```
 
-To select the [0.1.x series](https://code.dlang.org/packages/osqpd) by hand,
-merge this entry into your project's `dub.json`.
+If 0.2.0 is still pending on the [DUB registry](https://code.dlang.org/packages/osqpd),
+use a [local path dependency](#work-from-a-local-checkout) to try the new solver methods.
+The first example also works with 0.1.x.
+
+To select the 0.2.x series, merge this entry into your project's `dub.json`.
+If you're upgrading from 0.1.x, replace the previous version constraint.
 
 ```json
 {
     "dependencies": {
-        "osqpd": "~>0.1.0"
+        "osqpd": "~>0.2.0"
     }
 }
 ```
 
+Run `dub upgrade osqpd` to refresh an existing selection, then `dub run`.
+
 ## Build without DUB
 
 Save the [first example](../README.md#a-first-solve) as `app.d` in an empty directory.
-Run the following commands from that directory to put the 0.1.0 release
-in the `osqpd` subdirectory.
+Run the following commands from that directory to put the 0.2.0 release
+in the `osqpd` subdirectory. To build from `master` before the release is
+tagged, run only the clone command.
 
 ```sh
 git clone https://github.com/jmh530/osqpd.git
-git -C osqpd checkout --detach v0.1.0
+git -C osqpd checkout --detach v0.2.0
 ```
 
 Compile `app.d` and the wrapper sources together. Use `dmd` as shown or
@@ -199,7 +206,7 @@ python3 tests/run.py ldc2
 On Windows use `python` in an x64 developer shell. The Python 3 runner
 compares the C and D probes and checks lifetime annotations with DIP1000.
 It runs the unit, numerical and ownership tests, executes both examples
-and builds a fresh consumer outside the repository. Two negative tests
+and builds a fresh consumer outside the repository. Some negative tests
 intentionally trigger OSQP diagnostics about a nonconvex setup and a
 non-quasidefinite update. Check the test process exit status.
 
