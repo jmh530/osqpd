@@ -46,6 +46,30 @@ private void batch(ref Solver solver) @safe nothrow @nogc
     status = solver.trySolveInto(x[], y[], info);
     assert(status.ok && info.status == SolveStatus.solved);
     assert(abs(x[0] - .25) < 1e-6 && abs(x[1] - .75) < 1e-6);
+
+    double[3] p = [2, 0, 2];
+    status = solver.tryUpdateP(p[]);
+    assert(status.ok);
+    p[] = 0;
+    status = solver.trySolveInto(x[], y[], info);
+    assert(status.ok && info.status == SolveStatus.solved);
+    assert(abs(x[0] - .5) < 1e-6 && abs(x[1] - .5) < 1e-6);
+
+    double[4] a = [2, 1, 2, 1];
+    status = solver.tryUpdateA(a[]);
+    assert(status.ok);
+    a[] = 0;
+    status = solver.trySolveInto(x[], y[], info);
+    assert(status.ok && info.status == SolveStatus.solved);
+    assert(abs(x[0] - .25) < 1e-6 && abs(x[1] - .25) < 1e-6);
+
+    // Restore both matrices for the original infeasibility check.
+    p[0] = 4;
+    p[1] = 1;
+    p[2] = 2;
+    a[] = 1;
+    status = solver.tryUpdateMatrices(p[], a[]);
+    assert(status.ok);
 }
 
 private void oneShot() @safe nothrow @nogc

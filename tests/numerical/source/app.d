@@ -146,6 +146,35 @@ private void checkFamily(size_t n, ref Random random, bool scale) @safe
     verify(initial, first.info, first.x, first.y);
 }
 
+// Compare each update with a fresh setup using the latest values of both
+// matrices. In particular, an A update must retain the most recent P.
+private void checkMatrixUpdates(bool scale) @safe
+{
+    auto random = Random(541);
+    auto p = generate(17, random).problem;
+    auto settings = accurate();
+    if (!scale) settings.scaling = 0;
+    auto solver = Solver(p, settings);
+    foreach (i; 0 .. 20)
+    {
+        auto next = generate(17, random).problem;
+        if (i % 2)
+        {
+            p.A = next.A;
+            solver.updateA(p.A.values);
+        }
+        else
+        {
+            p.P = next.P;
+            solver.updateP(p.P.values);
+        }
+        auto fresh = solve(p, settings);
+        enforce(fresh.status == SolveStatus.solved, "Fresh matrix setup failed");
+        auto result = solver.solve();
+        verify(Fixture(p, fresh.x, fresh.y, fresh.objective), result.info, result.x, result.y);
+    }
+}
+
 private void checkConditioning() @safe
 {
     // Spectrum spans eight orders of magnitude. The minimizer is (1,-2,3).
@@ -229,6 +258,9 @@ void main() @safe
     foreach (i; 0 .. 32)
         checkFamily(1 + 2 * i, random, i % 2 == 0);
     checkFamily(4096, random, true);
+    checkMatrixUpdates(false);
+    checkMatrixUpdates(true);
+    writeln("40 independent matrix updates matched fresh setups");
     checkConditioning();
     checkCertificates();
     writeln("99 known optima, conditioning and certificate checks passed");

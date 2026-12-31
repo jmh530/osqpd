@@ -29,4 +29,17 @@ void main()
     auto last = solver.solve();
     enforce(last.status == SolveStatus.primalInfeasible, "Expected conflicting bounds");
     writeln(last.status, " certificate = ", last.primalCertificate);
+
+    // Restore the original vectors and give both variables the same quadratic cost.
+    solver.updateVectors(problem.q, problem.lower, problem.upper);
+    solver.updateP([2, 0, 2]);
+    auto symmetric = solver.solve();
+    enforce(symmetric.status == SolveStatus.solved, "Expected equal shares");
+    writeln("After changing P, x = ", symmetric.x); // [0.5, 0.5]
+
+    // Change the equality to 2*x[0] + 2*x[1] = 1 and keep the new P.
+    solver.updateA([2, 1, 2, 1]);
+    auto rescaled = solver.solve();
+    enforce(rescaled.status == SolveStatus.solved, "Expected a rescaled optimum");
+    writeln("After changing A, x = ", rescaled.x); // [0.25, 0.25]
 }

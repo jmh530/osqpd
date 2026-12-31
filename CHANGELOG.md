@@ -5,6 +5,9 @@
 - Use `Solver.updateVectors(q, lower, upper)` or `Solver.tryUpdateVectors`
   to change the linear cost and both bounds in one OSQP call. The solver
   validates all three vectors before applying any changes.
+- Use `Solver.updateP` or `Solver.updateA` to replace the stored values of
+  one matrix while keeping the other. The `tryUpdateP` and `tryUpdateA`
+  variants return an `ApiStatus` without throwing or allocating D GC memory.
 
 ## 0.1.0 (2026-12-28)
 
