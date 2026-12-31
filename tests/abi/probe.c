@@ -32,6 +32,7 @@ int main(void) {
     FIELD(OSQPInfo, iter);
     FIELD(OSQPInfo, rel_kkt_error);
     FIELD(OSQPSolution, prim_inf_cert);
+    FIELD(OSQPSolver, settings);
     FIELD(OSQPSolver, info);
     printf("constants %d %d %d %d %.0e\n", OSQP_SOLVED, OSQP_PRIMAL_INFEASIBLE,
            OSQP_POLISH_FAILED, OSQP_NONCVX_ERROR, OSQP_INFTY);

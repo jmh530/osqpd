@@ -31,9 +31,10 @@ private template native(alias fn)
 }
 
 /**
-Controls for the next solver setup. Start with `Settings settings;` and
-override only the fields you need. OSQP supplies defaults for other options.
-Changing this struct after setup has no effect on an open solver.
+Start with `Settings settings;` for a new solver. To change an open solver,
+edit a copy of $(LINK2 #Solver.settings, Solver.settings) and pass it to
+$(LINK2 #Solver.updateSettings, Solver.updateSettings). Only `scaling`
+requires a new setup.
 
 The defaults below apply to OSQP 1.0.0 with the built-in CPU backend.
 */
@@ -56,7 +57,7 @@ struct Settings
     /// After primal or dual infeasibility, OSQP resets both iterates to zero
     /// without changing this setting.
     bool warmStarting = c.OSQP_WARM_STARTING != 0;
-    /// Number of scaling passes. The default is 10. Set to zero to disable scaling.
+    /// Number of scaling passes at setup. Defaults to 10. Set to zero to disable scaling.
     Index scaling = c.OSQP_SCALING;
     /// Iteration budget per solve. Defaults to 4000 and must be positive and below `Index.max`.
     Index maxIterations = c.OSQP_MAX_ITER;
@@ -83,10 +84,8 @@ struct Settings
         return ApiStatus.init;
     }
 
-    private c.OSQPSettings toNative() const nothrow @nogc
+    private void applyTo(ref c.OSQPSettings result) const @safe nothrow @nogc
     {
-        c.OSQPSettings result;
-        native!(c.osqp_set_default_settings)(&result);
         result.verbose = verbose;
         result.polishing = polishing;
         result.warm_starting = warmStarting;
@@ -95,7 +94,6 @@ struct Settings
         result.eps_abs = epsAbs;
         result.eps_rel = epsRel;
         result.time_limit = timeLimit;
-        return result;
     }
 }
 
@@ -311,7 +309,9 @@ cost and bounds together. For a fixed sparsity pattern, use
 $(LINK2 #_Solver.updateP, updateP) or $(LINK2 #_Solver.updateA, updateA)
 to replace one matrix's stored values or selected entries. Use
 $(LINK2 #_Solver.updateMatrices, updateMatrices) when both matrices change.
-Changing the dimensions or sparsity pattern requires a new setup.
+Use $(LINK2 #_Solver.updateSettings, updateSettings) to adjust tolerances
+or limits between solves. Changing dimensions, sparsity or scaling requires
+a new setup.
 
 Updates and warm starts copy their inputs during the call. Validation errors
 leave an open workspace usable. If a native data update or solve fails,
@@ -374,7 +374,9 @@ struct Solver
         if (strcmp(native!(c.osqp_version)(), "1.0.0") != 0)
             return ApiStatus("Expected OSQP 1.0.0");
 
-        auto config = settings.toNative();
+        c.OSQPSettings config;
+        native!(c.osqp_set_default_settings)(&config);
+        settings.applyTo(config);
         auto P = descriptor(problem.P);
         auto A = descriptor(problem.A);
         auto code = native!(c.osqp_setup)(&handle, &P, problem.q.ptr, &A,
@@ -389,6 +391,71 @@ struct Solver
         m = problem.lower.length;
         pCount = problem.P.values.length;
         aCount = problem.A.values.length;
+        return ApiStatus.init;
+    }
+
+    /**
+    Return a read-only snapshot of the current settings, including any change
+    to warm starting made by `warmStart`. Use `Settings next = solver.settings;`
+    for an editable copy and call `updateSettings(next)` to apply it.
+
+    Throws: `OsqpException` if the solver is closed.
+    */
+    @property const(Settings) settings() const @safe
+    {
+        Settings result;
+        tryGetSettings(result).check();
+        return result;
+    }
+
+    /// Copy the current settings into `result`. A closed solver returns an
+    /// API error and resets `result` to `Settings.init`.
+    ApiStatus tryGetSettings(out Settings result) const @safe nothrow @nogc
+    {
+        if (!isOpen) return ApiStatus("Solver is closed");
+        const config = handle.settings;
+        result.verbose = config.verbose != 0;
+        result.polishing = config.polishing != 0;
+        result.warmStarting = config.warm_starting != 0;
+        result.scaling = config.scaling;
+        result.maxIterations = config.max_iter;
+        result.epsAbs = config.eps_abs;
+        result.epsRel = config.eps_rel;
+        result.timeLimit = config.time_limit;
+        return ApiStatus.init;
+    }
+
+    /**
+    Replace the exposed settings without rebuilding the workspace.
+    Start with `Settings next = solver.settings;` to keep unchanged options.
+    The problem data and current iterates are preserved.
+
+    Params:
+        next = Complete settings with the same scaling as at setup.
+    Throws: `OsqpException` for a closed solver or rejected settings.
+        Rejection leaves an open solver and its settings unchanged.
+    */
+    void updateSettings(Settings next) @safe
+    {
+        tryUpdateSettings(next).check();
+    }
+
+    /// Apply the same changes as `updateSettings` and return the API status.
+    /// An error leaves the workspace and its settings unchanged.
+    ApiStatus tryUpdateSettings(Settings next) @trusted nothrow @nogc
+    {
+        if (!isOpen) return ApiStatus("Solver is closed");
+        if (next.scaling != handle.settings.scaling)
+            return ApiStatus("Changing scaling requires a new setup");
+        auto status = next.validate();
+        if (!status.ok) return status;
+
+        // Preserve native options outside the D interface. OSQP 1.0.0
+        // validates this copy before writing any settings to the workspace.
+        auto config = *handle.settings;
+        next.applyTo(config);
+        auto code = native!(c.osqp_update_settings)(handle, &config);
+        if (code) return ApiStatus("OSQP rejected the settings", code);
         return ApiStatus.init;
     }
 
@@ -709,7 +776,7 @@ struct Solver
         const data = handle.info;
         info.status = cast(SolveStatus) data.status_val;
         // OSQP 1.0 does not clear a previous polish status when skipping polish.
-        if (info.status == SolveStatus.solved)
+        if (info.status == SolveStatus.solved && handle.settings.polishing != 0)
             info.polishing = cast(PolishStatus) data.status_polish;
         info.iterations = data.iter;
         // OSQP 1.0.0 casts the integer 0x7fc00000 to a finite OSQPFloat.
@@ -1179,6 +1246,113 @@ struct Solver
     auto info = solver.solveInto(x[], null);
     assert(info.status == SolveStatus.nonConvex && isNaN(info.objective));
     assert(x[0] == 42 && solver.isOpen);
+}
+
+@safe unittest
+{
+    import std.math : abs;
+    auto initial = accurate();
+    initial.maxIterations = 1;
+    auto solver = Solver(exampleProblem(), initial);
+    auto limited = solver.solve();
+    assert(limited.status == SolveStatus.maxIterations);
+
+    Settings next = solver.settings;
+    assert(next == initial);
+    next.maxIterations = 500;
+    next.epsAbs = 1e-7;
+    next.epsRel = 1e-9;
+    next.polishing = true;
+    assert(solver.settings == initial);
+    solver.updateSettings(next);
+    assert(solver.settings == next);
+    auto polished = solver.solve();
+    assert(polished.status == SolveStatus.solved);
+    assert(polished.polishing == PolishStatus.success);
+    assert(abs(polished.objective - 1.88) < 1e-6);
+
+    // OSQP retains the last polishing status when refinement is disabled.
+    next.polishing = false;
+    assert(solver.tryUpdateSettings(next).ok);
+    double[2] x;
+    double[3] y;
+    auto info = solver.solveInto(x[], y[]);
+    assert(info.status == SolveStatus.solved && info.polishing == PolishStatus.notPerformed);
+    assert(polished.polishing == PolishStatus.success);
+    assert(limited.status == SolveStatus.maxIterations);
+}
+
+@safe unittest
+{
+    // Updating the iteration budget must preserve an explicit warm start.
+    auto initial = accurate();
+    initial.scaling = 0;
+    initial.warmStarting = false;
+    auto solver = Solver(Problem.unconstrained(CscView.diagonal([2]), [-4]), initial);
+    solver.updateCost([-6]);
+    solver.warmStart([3]);
+    Settings next = solver.settings;
+    assert(next.warmStarting && next.scaling == 0);
+    next.maxIterations = 1;
+    solver.updateSettings(next);
+    assert(solver.solve().status == SolveStatus.solved);
+    next.warmStarting = false;
+    solver.updateSettings(next);
+    assert(solver.solve().status == SolveStatus.maxIterations);
+    next.verbose = true;
+    solver.updateSettings(next);
+    assert(solver.settings == next);
+    solver.updateSettings(initial);
+    assert(solver.solve().status == SolveStatus.solved);
+}
+
+@safe unittest
+{
+    import std.exception : assertThrown;
+    auto original = accurate();
+    auto s = Solver(exampleProblem(), original);
+    auto bad = original;
+    bad.maxIterations = 1;
+    bad.scaling = 0;
+    assertThrown!OsqpException(s.updateSettings(bad));
+    assert(!s.tryUpdateSettings(bad).ok);
+    bad.scaling = original.scaling;
+    bad.epsRel = double.nan;
+    assert(!s.tryUpdateSettings(bad).ok);
+    bad.epsAbs = bad.epsRel = 0;
+    assert(!s.tryUpdateSettings(bad).ok);
+    bad = original;
+    bad.maxIterations = Index.max;
+    assert(!s.tryUpdateSettings(bad).ok);
+    bad = original;
+    bad.timeLimit = double.infinity;
+    assert(!s.tryUpdateSettings(bad).ok);
+    assert(s.isOpen && s.settings == original && s.solve().status == SolveStatus.solved);
+    s.close();
+    assertThrown!OsqpException(s.settings);
+    assertThrown!OsqpException(s.updateSettings(original));
+    assert(!s.tryGetSettings(bad).ok && bad == Settings.init);
+    assert(!s.tryUpdateSettings(original).ok);
+    assert(s.trySetup(exampleProblem(), original).ok && s.settings == original);
+}
+
+@safe unittest
+{
+    auto initial = accurate();
+    auto solver = Solver(exampleProblem(), initial);
+    auto next = initial;
+    next.timeLimit = 1e-15;
+    auto status = solver.tryUpdateSettings(next);
+    static if (Settings.supportsTimeLimit)
+    {
+        assert(status.ok && solver.settings == next);
+        assert(solver.solve().status == SolveStatus.timeLimit);
+        solver.updateSettings(initial);
+    }
+    else
+        assert(!status.ok && status.nativeCode == 0);
+    assert(solver.settings == initial);
+    assert(solver.solve().status == SolveStatus.solved);
 }
 
 @safe unittest
