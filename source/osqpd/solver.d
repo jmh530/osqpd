@@ -587,11 +587,9 @@ struct Solver
 
     /// ditto
     ApiStatus tryUpdateP(scope const(double)[] pValues, scope const(Index)[] positions)
-        @trusted nothrow @nogc
+        @safe nothrow @nogc
     {
-        auto status = checkEntries(pValues, positions, pCount);
-        if (!status.ok || !positions.length) return status;
-        return replaceMatrices(pValues, null, positions, null);
+        return tryUpdateMatrices(pValues, positions, null, null);
     }
 
     /**
@@ -632,58 +630,85 @@ struct Solver
 
     /// ditto
     ApiStatus tryUpdateA(scope const(double)[] aValues, scope const(Index)[] positions)
-        @trusted nothrow @nogc
+        @safe nothrow @nogc
     {
-        auto status = checkEntries(aValues, positions, aCount);
-        if (!status.ok || !positions.length) return status;
-        return replaceMatrices(null, aValues, null, positions);
+        return tryUpdateMatrices(null, null, aValues, positions);
     }
 
-    private ApiStatus checkEntries(scope const(double)[] values, scope const(Index)[] positions,
-        size_t count) const @safe nothrow @nogc
+    private static ApiStatus checkEntries(string matrix)(scope const(double)[] values,
+        scope const(Index)[] positions, size_t count) @safe nothrow @nogc
     {
-        if (!isOpen) return ApiStatus("Solver is closed");
         if (values.length != positions.length)
-            return ApiStatus("Expected one value per matrix position");
+            return ApiStatus(matrix ~ " needs one value per position");
         // OSQP checks the count but uses each position directly as an array index.
         Index previous = -1;
         foreach (i, position; positions)
         {
             if (position <= previous || position >= count)
-                return ApiStatus("Matrix positions must be strictly increasing and in range");
-            if (!isFinite(values[i])) return ApiStatus("Expected finite matrix values");
+                return ApiStatus(matrix ~ " positions must be strictly increasing and in range");
+            if (!isFinite(values[i])) return ApiStatus(matrix ~ " values must be finite");
             previous = position;
         }
         return ApiStatus.init;
     }
 
     /**
-    Replace both matrices in one refactorization. Use `updateP` or `updateA`
-    when only one changes. All three methods preserve the original CSC
-    patterns. A stored entry may become zero or vice versa. Adding or
-    removing an entry requires a new setup.
+    Update P and A in one refactorization, keeping their original CSC patterns.
+
+    Pass two value arrays to replace all stored entries. To change selected
+    entries, follow each value array with its positions. For example,
+    `updateMatrices([4], [0], [1, 1], [0, 2])` changes the first stored
+    entry of P and the first and third entries of A. Supply two empty
+    slices for a matrix to leave it unchanged. Four empty slices skip
+    the native call on an open solver.
+
+    Both updates are validated before either matrix changes. P must remain
+    positive semidefinite. A stored entry may become zero or vice versa.
+    Adding or removing an entry requires a new setup.
 
     Params:
-        pValues = Finite values for the upper triangle of P, in the original
-            positions. P must remain positive semidefinite.
-        aValues = Finite values for all stored entries of A, in the original positions.
-    Throws: `OsqpException` for a closed solver, invalid values or failed refactorization.
+        pValues = One finite value per position in the upper triangle of P,
+            or per stored entry if positions are omitted.
+        pPositions = Strictly increasing, zero-based offsets into `problem.P.values`.
+        aValues = One finite value per position in A, or per stored entry if positions are omitted.
+        aPositions = Strictly increasing, zero-based offsets into `problem.A.values`.
+    Throws: `OsqpException` for a closed solver, invalid input or failed refactorization.
     */
     void updateMatrices(scope const(double)[] pValues, scope const(double)[] aValues) @safe
     {
         tryUpdateMatrices(pValues, aValues).check();
     }
 
-    /// Replace both value arrays as in `updateMatrices` and return the API status.
-    /// Each length must match the original stored entry count. Native failure closes the solver.
+    /// ditto
+    void updateMatrices(scope const(double)[] pValues, scope const(Index)[] pPositions,
+        scope const(double)[] aValues, scope const(Index)[] aPositions) @safe
+    {
+        tryUpdateMatrices(pValues, pPositions, aValues, aPositions).check();
+    }
+
+    /// Update all or selected entries as in `updateMatrices` and return the API status.
+    /// Validation errors leave both matrices unchanged. Native failure closes the solver.
     ApiStatus tryUpdateMatrices(scope const(double)[] pValues, scope const(double)[] aValues)
         @trusted nothrow @nogc
     {
         if (!isOpen) return ApiStatus("Solver is closed");
-        if (pValues.length != pCount || aValues.length != aCount ||
-            !finite(pValues) || !finite(aValues))
-            return ApiStatus("Expected finite values for the original P and A patterns");
+        if (pValues.length != pCount || !finite(pValues))
+            return ApiStatus("Expected finite values for the original P pattern");
+        if (aValues.length != aCount || !finite(aValues))
+            return ApiStatus("Expected finite values for the original A pattern");
         return replaceMatrices(pValues, aValues);
+    }
+
+    /// ditto
+    ApiStatus tryUpdateMatrices(scope const(double)[] pValues, scope const(Index)[] pPositions,
+        scope const(double)[] aValues, scope const(Index)[] aPositions) @trusted nothrow @nogc
+    {
+        if (!isOpen) return ApiStatus("Solver is closed");
+        auto status = checkEntries!"P"(pValues, pPositions, pCount);
+        if (!status.ok) return status;
+        status = checkEntries!"A"(aValues, aPositions, aCount);
+        if (!status.ok || (!pValues.length && !aValues.length)) return status;
+        return replaceMatrices(pValues, aValues, pPositions, aPositions);
     }
 
     // Full replacements match the original count. Indexed replacements
@@ -694,8 +719,10 @@ struct Solver
         @system nothrow @nogc
     {
         return updated(native!(c.osqp_update_data_mat)(handle,
-            pValues.length ? pValues.ptr : null, pPositions.ptr, cast(Index) pValues.length,
-            aValues.length ? aValues.ptr : null, aPositions.ptr, cast(Index) aValues.length));
+            pValues.length ? pValues.ptr : null, pPositions.length ? pPositions.ptr : null,
+            cast(Index) pValues.length,
+            aValues.length ? aValues.ptr : null, aPositions.length ? aPositions.ptr : null,
+            cast(Index) aValues.length));
     }
 
     // A failed native refactorization may have already modified the workspace.
@@ -1110,8 +1137,10 @@ struct Solver
     auto a = CscView(1, 1, [0, 1], [0], [1]);
     auto p = Problem(a, [-2], a, [0], [1]);
     auto s = Solver(p, accurate());
-    assert(!s.tryUpdateMatrices(null, [1]).ok);
-    assert(!s.tryUpdateMatrices([1], [1, 2]).ok);
+    assert(s.tryUpdateMatrices(null, [1]).message ==
+        "Expected finite values for the original P pattern");
+    assert(s.tryUpdateMatrices([1], [1, 2]).message ==
+        "Expected finite values for the original A pattern");
     assert(!s.tryUpdateMatrices([double.nan], [1]).ok);
     assert(abs(s.solve().x[0] - 1) < 1e-6);
     s.updateMatrices([4], [1]);
@@ -1179,6 +1208,47 @@ struct Solver
     assert(!failed.ok && failed.nativeCode != 0 && !s.isOpen);
     assert(!s.tryUpdateP(null, null).ok && !s.tryUpdateA(null, null).ok);
     assertThrown!OsqpException(s.updateA([1], [0]));
+}
+
+@safe unittest
+{
+    import std.exception : assertThrown, collectException;
+    import std.math : abs;
+    auto s = Solver(exampleProblem(), accurate());
+
+    // A valid change to either matrix must wait for validation of the other.
+    assert(s.tryUpdateMatrices([4], [2], [2], [4]).message ==
+        "A positions must be strictly increasing and in range");
+    assert(s.tryUpdateMatrices([4], [3], [2, 2], [0, 2]).message ==
+        "P positions must be strictly increasing and in range");
+    assert(s.tryUpdateMatrices([4], null, [2], [0]).message == "P needs one value per position");
+    assert(s.tryUpdateMatrices([4], [2], null, [0]).message == "A needs one value per position");
+    assert(!s.tryUpdateMatrices([4, 2], [2, 2], [2], [0]).ok);
+    assert(!s.tryUpdateMatrices([4], [2], [2, 2], [2, 0]).ok);
+    auto badA = collectException!OsqpException(s.updateMatrices([4], [2], [double.nan], [0]));
+    auto badP = collectException!OsqpException(s.updateMatrices([double.infinity], [2], [2], [0]));
+    assert(badA !is null && badA.msg == "A values must be finite");
+    assert(badP !is null && badP.msg == "P values must be finite");
+    s.updateMatrices(null, null, null, null);
+    assert(abs(s.solve().objective - 1.88) < 1e-6);
+
+    s.updateMatrices([4], [2], [2, 2], [0, 2]);
+    auto result = s.solve();
+    assert(result.status == SolveStatus.solved);
+    assert(abs(result.x[0] - .25) < 1e-6 && abs(result.x[1] - .25) < 1e-6);
+
+    // A zero-length slice can still point into a nonempty array.
+    double[1] values = [9];
+    Index[1] positions = [0];
+    s.updateMatrices(values[0 .. 0], positions[0 .. 0], [1, 1], [0, 2]);
+    assert(abs(s.solve().x[0] - .5) < 1e-6);
+    s.updateMatrices([2], [2], values[0 .. 0], positions[0 .. 0]);
+    assert(abs(s.solve().objective - 1.88) < 1e-6);
+
+    auto failed = s.tryUpdateMatrices([-100], [2], [0, 0, 0, 0], [0, 1, 2, 3]);
+    assert(!failed.ok && failed.nativeCode != 0 && !s.isOpen);
+    assert(!s.tryUpdateMatrices(null, null, null, null).ok);
+    assertThrown!OsqpException(s.updateMatrices([4], [2], [1], [0]));
 }
 
 @safe unittest

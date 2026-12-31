@@ -9,6 +9,11 @@ import std.math : abs;
 static assert(is(Index == OSQPInt));
 static assert(SolveStatus.solved == cast(Index) OSQP_SOLVED);
 
+// Explicit delegate types select the original two-slice overloads.
+private alias Values = const(double)[];
+private alias FullUpdate = void delegate(scope Values, scope Values) @safe;
+private alias TryFullUpdate = ApiStatus delegate(scope Values, scope Values) @safe nothrow @nogc;
+
 // The workspace must survive the return of every borrowed array.
 private Solver makeSolver() @safe
 {
@@ -84,13 +89,33 @@ private void batch(ref Solver solver) @safe nothrow @nogc
     assert(status.ok && info.status == SolveStatus.solved);
     assert(abs(x[0] - 1.0 / 3) < 1e-6 && abs(x[1] - 2.0 / 3) < 1e-6);
 
-    // Restore both matrices for the original infeasibility check.
+    // Change both matrices in one call, then overwrite all borrowed inputs.
+    double[1] diagonal = [2];
+    Index[1] first = [0];
+    values[] = 2;
+    positions[0] = 0;
+    positions[1] = 2;
+    status = solver.tryUpdateMatrices(diagonal[], first[], values[], positions[]);
+    assert(status.ok);
+    diagonal[] = 0;
+    values[] = 0;
+    first[] = -1;
+    positions[] = -1;
+    status = solver.trySolveInto(x[], y[], info);
+    assert(status.ok && info.status == SolveStatus.solved);
+    assert(abs(x[0] - .25) < 1e-6 && abs(x[1] - .25) < 1e-6);
+
+    // Restore both matrices while keeping the updated caps of 0.8.
     p[0] = 4;
     p[1] = 1;
     p[2] = 2;
     a[] = 1;
-    status = solver.tryUpdateMatrices(p[], a[]);
+    TryFullUpdate tryUpdate = &solver.tryUpdateMatrices;
+    status = tryUpdate(p[], a[]);
     assert(status.ok);
+    status = solver.trySolveInto(x[], y[], info);
+    assert(status.ok && info.status == SolveStatus.solved);
+    assert(abs(x[0] - .25) < 1e-6 && abs(x[1] - .75) < 1e-6);
 }
 
 private void oneShot() @safe nothrow @nogc
@@ -143,6 +168,9 @@ void main() @safe
         assert(a.variableCount == 0 && a.constraintCount == 0);
         first = b.solve();
         batch(b);
+        FullUpdate update = &b.updateMatrices;
+        update([2, 0, 2], [1, 1, 1, 1]);
+        assert(abs(b.solve().objective - 1.5) < 1e-6);
         assertThrown!OsqpException(b.updateCost([1]));
         b.warmStart(first.x, first.y);
         b.updateBounds([1, .6, .6], [1, .7, .7]);
