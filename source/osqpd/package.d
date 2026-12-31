@@ -2,9 +2,10 @@
 Solve convex quadratic programs with OSQP 1.0.0.
 
 Use `import osqpd;` to get the matrix and solver APIs. Describe the quadratic
-cost and linear constraints with `Problem`. Call `solve` once or keep a
-`Solver` to change the data and solve again. Check `SolveStatus` before
-using the solution.
+cost and linear constraints with $(LINK2 matrix.html#Problem, Problem).
+Call $(LINK2 solver.html#solve, solve) once or keep a
+$(LINK2 solver.html#Solver, Solver) to change the data and solve again.
+Check $(LINK2 solver.html#SolveStatus, SolveStatus) before using the solution.
 
 For example, the minimum of x squared minus four times x occurs at x = 2.
 ---
@@ -22,9 +23,12 @@ void main()
 }
 ---
 
-The `try` functions return `ApiStatus` for error handling without exceptions.
-The `Into` functions write to caller-provided slices. For the native C API,
-import `osqpd.raw` separately.
+Use $(LINK2 solver.html#trySolve, trySolve) to handle API failures without
+exceptions. A successful call can still report infeasibility. For reusable
+output buffers, choose $(LINK2 solver.html#solveInto, solveInto) or
+$(LINK2 solver.html#trySolveInto, trySolveInto). The latter also works in
+`nothrow @nogc` code. OSQP still allocates native memory. For the native
+C API, import `osqpd.raw` separately.
 
 See_Also:
     $(LINK2 matrix.html, Problem data and validation),

@@ -42,7 +42,8 @@ For m constraints, A has m rows and n columns. Both bound arrays have
 length m. Equal bounds enforce an equality. To impose only a lower
 bound, set the upper bound to `infinity`. For only an upper bound, set
 the lower bound to `-infinity`. Use osqpd's finite sentinels here.
-IEEE infinities and NaNs fail validation.
+All other bounds must lie strictly between these sentinels, with each
+lower bound at most its upper bound. IEEE infinities and NaNs fail validation.
 
 ## Store the matrices by column
 
