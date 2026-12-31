@@ -32,13 +32,22 @@ Both drivers start with a 64-variable box problem with identity P and A.
 They use OSQP defaults with logging off and absolute and relative tolerances
 of 1e-6. Vector updates alternate between two settings for every variable. The
 first uses a linear cost of -0.25 and an upper bound of 1. The second uses
-a cost of -2 and an upper bound of 0.75. Lower bounds stay at zero. Every solve
-checks the status and all 64 primal and dual values with tolerance 1e-5.
+a cost of -2 and an upper bound of 0.75. Lower bounds stay at zero. Both
+drivers check the solve status and, for converged solves, all 64 primal
+and dual values with tolerance 1e-5.
 These checks stay active in optimized builds.
 
 - **setup** includes setup and cleanup. Both drivers reuse the input
   arrays. C reuses initialized CSC descriptors and settings. D also checks
   inputs, initializes descriptors and applies settings on each setup.
+- **settings** alternates the iteration budget between 4,000 and 1 on one
+  workspace. Both drivers prepare the two configurations before timing.
+  C calls `osqp_update_settings`. D calls `tryUpdateSettings`, including
+  validation and conversion to native settings. Outside the timed loop,
+  both drivers check that the next solve hits the one-iteration limit,
+  restore the original budget and verify the optimum. With `--count`, each
+  timed sample must report zero native allocation calls and bytes for both
+  drivers.
 - **update** calls `tryUpdateCost` and then `tryUpdateBounds` on one workspace.
   **update-combined** passes the same data to `tryUpdateVectors` in one call.
   The C driver calls `osqp_update_data_vec` twice or once, respectively.
@@ -133,6 +142,14 @@ with each D compiler. An earlier seven-trial run gave the opposite result
 with LDC. Including the solve, the 21-trial medians differed by about 1%
 or less in either direction. The C entries for both output modes reuse
 the same measurement because C reads native results in place.
+
+### Runtime settings
+
+In a separate 21-trial run, the median time per settings update was
+13.7 ns with LDC and 32.6 ns with DMD. C took 10.1 ns alongside each
+compiler. These timings cover only the update. The subsequent solves
+run outside the timer. The allocation pass measured zero D GC bytes
+and zero native allocation calls per update on this fixture.
 
 ### Matrix updates
 

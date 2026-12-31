@@ -31,7 +31,13 @@ private void batch(ref Solver solver) @safe nothrow @nogc
     double[2] q = [0, 1], x;
     double[3] y;
     SolveInfo info;
-    auto status = solver.tryUpdateCost(q[]);
+    Settings next;
+    auto status = solver.tryGetSettings(next);
+    assert(status.ok && !next.verbose);
+    next.maxIterations = 1000;
+    status = solver.tryUpdateSettings(next);
+    assert(status.ok);
+    status = solver.tryUpdateCost(q[]);
     assert(status.ok);
     q[] = 9;
     status = solver.trySolveInto(x[], y[], info);
@@ -124,8 +130,16 @@ void main() @safe
         auto a = makeSolver();
         static assert(!__traits(compiles, { auto copy = a; }));
         auto b = makeSolver();
+        // A field assignment on a temporary copy would silently lose the change.
+        static assert(!__traits(compiles, { a.settings.maxIterations = 3; }));
+        Settings next = a.settings;
+        next.epsRel = 1e-9;
+        a.updateSettings(next);
         move(a, b);
         assert(!a.isOpen && b.isOpen);
+        assert(b.settings == next);
+        assert(!a.tryUpdateSettings(next).ok);
+        assertThrown!OsqpException(a.settings);
         assert(a.variableCount == 0 && a.constraintCount == 0);
         first = b.solve();
         batch(b);

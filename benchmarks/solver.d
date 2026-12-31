@@ -30,6 +30,7 @@ private void check(scope const(double)[] x, scope const(double)[] y,
 private void measure(bool owned)(string stage, int reps)
 {
     const create = stage == "setup";
+    const tune = stage == "settings";
     const combined = stage == "update-combined" || stage == "batch-combined";
     const update = combined || stage == "update" || stage == "batch";
     const run = stage == "solve" || stage == "batch" || stage == "batch-combined";
@@ -39,7 +40,7 @@ private void measure(bool owned)(string stage, int reps)
     const paired = suffix == "-paired";
     const indexed = suffix == "-indexed";
     const expanded = suffix == "-expanded";
-    if (!(create || update || run || changeP || changeA) || reps <= 0 || reps % 2 ||
+    if (!(create || tune || update || run || changeP || changeA) || reps <= 0 || reps % 2 ||
         !(!suffix.length || paired || indexed || expanded))
         throw new Exception("Expected a known workload and a positive even count");
 
@@ -63,6 +64,8 @@ private void measure(bool owned)(string stage, int reps)
     Settings settings;
     settings.verbose = false;
     settings.epsAbs = settings.epsRel = 1e-6;
+    auto limited = settings;
+    limited.maxIterations = 1;
     ulong gcBytes, calls, bytes;
     long elapsed;
     version (CountNative) const initial = osqpd_counts();
@@ -84,6 +87,7 @@ private void measure(bool owned)(string stage, int reps)
     {
         const count = pass ? reps : 50;
         // Undo the warm-up so the final check depends on the timed updates.
+        if (pass && tune) solver.tryUpdateSettings(settings).check();
         if (pass && update && !run)
             solver.tryUpdateVectors(cost[0][], lower[], upper[0][]).check();
         if (pass && (changeP || changeA))
@@ -97,6 +101,11 @@ private void measure(bool owned)(string stage, int reps)
             {
                 solver.trySetup(problem, settings).check();
                 solver.close();
+                continue;
+            }
+            if (tune)
+            {
+                solver.tryUpdateSettings(i % 2 ? limited : settings).check();
                 continue;
             }
             if (changeP || changeA)
@@ -151,6 +160,12 @@ private void measure(bool owned)(string stage, int reps)
     if (!run)
     {
         if (create) solver.trySetup(problem, settings).check();
+        if (tune)
+        {
+            if (solver.solveInto(x[], y[]).status != SolveStatus.maxIterations)
+                throw new Exception("Expected the updated iteration limit");
+            solver.updateSettings(settings);
+        }
         auto info = solver.solveInto(x[], y[]);
         if (changeP) check(x[], y[], info.status, .25 / 8, 0, indexed || expanded);
         else if (changeA) check(x[], y[], info.status, 1.0 / 8, (.25 - 1.0 / 8) / 8, indexed || expanded);

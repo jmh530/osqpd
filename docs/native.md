@@ -151,6 +151,13 @@ and [solution storage](https://github.com/osqp/osqp/blob/v1.0.0/src/auxil.c).
 - Ordinary solves copy the applicable vectors from native solution storage
   into D-owned arrays. The buffer API copies those vectors directly into
   supplied storage. No borrowed solution view escapes the solver.
+- The [settings getter](reuse.md#change-settings-between-solves) reads the
+  current native settings, including changes made by `osqp_warm_start`.
+  Updates start with a copy of that native structure to preserve options
+  outside the D interface. OSQP 1.0.0 validates settings before writing
+  them and silently ignores changes to scaling. The wrapper rejects such
+  changes before calling `osqp_update_settings`. A rejected settings update
+  leaves the workspace usable.
 - Data updates copy new inputs. A native refactorization can fail after
   a matrix or bounds update has already taken effect. The owner closes
   on native update failure. Wrapper rejection occurs before mutation.
@@ -177,7 +184,8 @@ and [solution storage](https://github.com/osqp/osqp/blob/v1.0.0/src/auxil.c).
   solved status. If the last status is still set, the wrapper issues a
   vector update with all inputs null. This resets information without
   changing problem data, iterates or the factorization. Polishing status
-  is exposed only when OSQP could have polished the current solution.
+  is exposed only when polishing was enabled and OSQP reported `solved`.
+  This avoids carrying a previous result forward after disabling polishing.
 - A nonzero solve return code closes the owner. Adaptive rho updates can
   fail midway through refactorization. OSQP 1.0.0 returns the same code
   for an interrupt, which can exit before refreshing solution storage.

@@ -91,7 +91,7 @@ def check_matrices(native, driver, reps):
 
 def measure(args, native, driver):
     print("workload,implementation,ns_per_op,gc_bytes_per_op,native_calls_per_op,native_bytes_per_op")
-    for stage in ("setup", "update", "solve", "batch", "matrix-p", "matrix-a"):
+    for stage in ("setup", "settings", "update", "solve", "batch", "matrix-p", "matrix-a"):
         modes = ["C", "into"] if stage in ("solve", "batch") else ["C", "D"]
         if "into" in modes:
             modes.append("owned")
@@ -113,6 +113,9 @@ def measure(args, native, driver):
                     raise ValueError((cmd, result))
                 if args.count and stage == "setup" and (not calls or not size):
                     raise ValueError("Native allocation instrumentation is inactive")
+                if args.count and workload == "settings" and (calls or size):
+                    raise ValueError(f"{mode} settings updates allocated native memory "
+                                     f"({calls} calls, {size} bytes)")
                 samples[workload, mode].append((elapsed, gc, calls, size))
         for (workload, mode), rows in samples.items():
             ns, gc, calls, size = (statistics.median(col) / args.reps for col in zip(*rows))

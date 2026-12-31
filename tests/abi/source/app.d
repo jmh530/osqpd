@@ -30,6 +30,7 @@ void main()
     field!(OSQPInfo, "iter");
     field!(OSQPInfo, "rel_kkt_error");
     field!(OSQPSolution, "prim_inf_cert");
+    field!(OSQPSolver, "settings");
     field!(OSQPSolver, "info");
     printf("constants %d %d %d %d %.0e\n", OSQP_SOLVED, OSQP_PRIMAL_INFEASIBLE,
         OSQP_POLISH_FAILED, OSQP_NONCVX_ERROR, OSQP_INFTY);

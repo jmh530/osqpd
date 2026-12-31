@@ -104,6 +104,7 @@ follows that example through conflicting bounds, recovery and matrix updates.
 | Set up a project or fix a linker error | [Installation and troubleshooting](docs/installation.md) |
 | Encode constraints or solve an unconstrained problem | [Defining a problem](docs/problem.md) |
 | Update a matrix or choose a starting point | [Reusing a solver](docs/reuse.md) |
+| Adjust tolerances or limits between solves | [Runtime settings](docs/reuse.md#change-settings-between-solves) (development version) |
 | Check convergence, diagnose infeasibility or handle exceptions | [Results and errors](docs/results.md) |
 | Supply output buffers or avoid D GC allocation | [Storage and allocation](docs/storage.md) · [Stack-buffer example](example/buffers/source/app.d) |
 | Compare the D and C interfaces | [Benchmarks](benchmarks/README.md) |
