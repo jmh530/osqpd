@@ -8,7 +8,10 @@ run with the library from that same installation.
 Raw callers are responsible for pointer lifetimes, return codes and cleanup.
 For example, initialize the solver pointer to null and call `osqp_cleanup`
 on any handle returned by `osqp_setup`, even if setup fails. The high-level
-`osqpd.Solver` manages that lifetime for you.
+$(LINK2 solver.html#Solver, Solver) manages that lifetime for you.
+
+See_Also:
+    $(LINK2 https://osqp.org/docs/interfaces/C.html, OSQP C API).
 */
 module osqpd.raw;
 

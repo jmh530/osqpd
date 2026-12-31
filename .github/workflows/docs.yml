@@ -42,7 +42,8 @@ jobs:
           headers="$RUNNER_TEMP/native/include/osqp"
           dub run ddoc-site@0.3.0 --compiler="$dmd" -- build --output build/site \
             --compiler "$dmd" --import "$headers" --string-import "$headers"
-          for page in index installation native osqpd osqpd.matrix osqpd.solver osqpd.raw; do
+          for page in index installation problem reuse results storage native benchmarks \
+                      osqpd osqpd.matrix osqpd.solver osqpd.raw; do
             test -s "build/site/$page.html"
           done
           test -s build/site/index.js

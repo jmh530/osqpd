@@ -44,7 +44,14 @@ DMD or LDC, follow [Build the API reference](../docs/native.md#build-the-api-ref
 
 Edit [ddoc-site.json](../ddoc-site.json) to add pages or change their order.
 The home page starts with [a custom introduction](intro.html), then continues
-from [A first solve](../README.md#a-first-solve) in the README.
+from [Build and run](../README.md#build-and-run) in the README. Keep
+the [first solve](../README.md#a-first-solve) heading in sync with the
+button in the introduction and links from the guides.
+
+The introduction also maps old overview bookmarks to their new sections.
+If a destination moves, update its link in `.qp-bookmarks` and keep the
+original `id`. Browsers follow the link automatically with JavaScript
+enabled. Otherwise the matching bookmark appears as a link above the title.
 
 Rerun the build after editing the guides, Ddoc comments or OSQP configuration.
 Choose a fresh output directory each time, for example `build/site-2`.

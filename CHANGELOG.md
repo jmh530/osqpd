@@ -24,7 +24,7 @@ C calls and measure allocation separately from timing.
 ### Installation and documentation
 
 - To upgrade from 0.1.x, change the osqpd dependency in `dub.json` to
-  `"~>0.2.0"` and run `dub upgrade osqpd` once the release is on DUB.
+  `"~>0.2.0"` and run `dub upgrade osqpd`.
   A compatible OSQP installation needs no changes.
 - The [installation guide](docs/installation.md) now covers DUB projects
   and direct builds with DMD and LDC. The [documentation site](https://jmh530.github.io/osqpd/)

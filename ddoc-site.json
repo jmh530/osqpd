@@ -6,10 +6,14 @@
     "path": "README.md",
     "title": "Overview",
     "intro": "site/intro.html",
-    "startAt": "a-first-solve"
+    "startAt": "build-and-run"
   },
   "guides": [
     { "path": "docs/installation.md", "title": "Installation", "icon": "terminal" },
+    { "path": "docs/problem.md", "title": "Defining a problem", "icon": "box" },
+    { "path": "docs/reuse.md", "title": "Reusing a solver", "icon": "code" },
+    { "path": "docs/results.md", "title": "Results and errors", "icon": "alert" },
+    { "path": "docs/storage.md", "title": "Storage and allocation", "icon": "layers" },
     { "path": "docs/native.md", "title": "Native interface", "icon": "plug" },
     { "path": "benchmarks/README.md", "title": "Benchmarks", "slug": "benchmarks", "icon": "wave" }
   ],
@@ -21,6 +25,7 @@
   ],
   "project": [
     { "path": "CHANGELOG.md", "title": "Changelog", "icon": "history" },
+    { "path": "CONTRIBUTING.md", "title": "Contributing", "icon": "branch" },
     { "path": "docs/0.2.0.md", "title": "0.2.0 release checklist", "slug": "release", "icon": "branch" },
     { "path": "site/README.md", "title": "Build the docs", "slug": "preview", "icon": "terminal" }
   ]

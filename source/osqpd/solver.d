@@ -1,12 +1,15 @@
 /**
 Solve a $(LINK2 matrix.html#Problem, quadratic program) and inspect its outcome.
 
-Use `solve` for a single problem or `Solver` to reuse the native workspace.
+Use $(LINK2 #solve, solve) for a single problem or
+$(LINK2 #Solver.solve, Solver.solve) to reuse the native workspace.
 Both return a `SolveResult` with independent copies of the output vectors.
-Choose `solveInto` to reuse your own buffers.
+Choose $(LINK2 #solveInto, solveInto) or $(LINK2 #Solver.solveInto, Solver.solveInto)
+to reuse your own buffers.
 
-The `try` variants return an `ApiStatus`. Check `ok` first, then read the
-solver's termination status. A successful call can report infeasibility.
+The `try` variants return an $(LINK2 matrix.html#ApiStatus, ApiStatus).
+Check `ok` first, then read the $(LINK2 #SolveStatus, solve status).
+A successful call can report infeasibility.
 */
 module osqpd.solver;
 
@@ -50,6 +53,8 @@ struct Settings
     /// Try to refine an optimal solution. Off by default. Polishing can allocate native memory.
     bool polishing = c.OSQP_POLISHING != 0;
     /// Reuse the previous iterates on subsequent solves. Enabled by default.
+    /// After primal or dual infeasibility, OSQP resets both iterates to zero
+    /// without changing this setting.
     bool warmStarting = c.OSQP_WARM_STARTING != 0;
     /// Number of scaling passes. The default is 10. Set to zero to disable scaling.
     Index scaling = c.OSQP_SCALING;
@@ -197,6 +202,9 @@ and workspace destruction. Copying the struct shares those arrays. Use
 `.dup` on a slice if you need a separate mutable copy.
 
 Only the vectors associated with the current status are populated.
+For an optimum or a limit, inspect `x` and `y`. For infeasibility, use
+`hasPrimalCertificate` or `hasDualCertificate` to find the available
+certificate. Nonconvex termination leaves all four slices empty.
 */
 struct SolveResult
 {
@@ -298,7 +306,14 @@ A local variable releases its workspace on scope exit. You can also call
 `close` explicitly. Transfer ownership with `std.algorithm.mutation.move`.
 The source is closed after the move.
 
-Updates and starts copy their inputs during the call. Validation errors
+Use $(LINK2 #_Solver.updateVectors, updateVectors) to change the linear
+cost and bounds together. For a fixed sparsity pattern, use
+$(LINK2 #_Solver.updateP, updateP) or $(LINK2 #_Solver.updateA, updateA)
+to replace one matrix's stored values or selected entries. Use
+$(LINK2 #_Solver.updateMatrices, updateMatrices) when both matrices change.
+Changing the dimensions or sparsity pattern requires a new setup.
+
+Updates and warm starts copy their inputs during the call. Validation errors
 leave an open workspace usable. If a native data update or solve fails,
 the solver closes because its factorization may have changed. Call
 `trySetup` with the desired problem to start over.
@@ -468,11 +483,12 @@ struct Solver
     /**
     Update the quadratic cost matrix P and keep the current A.
 
-    Pass just `pValues` to replace the full upper triangle in the original
+    Pass just `pValues` to replace all stored upper-triangle entries in the original
     CSC order. To change selected entries, pass their positions in
     `problem.P.values` as the second argument. For example,
     `updateP([4, 2], [0, 2])` changes the first and third stored entries.
-    P must remain positive semidefinite.
+    P must remain positive semidefinite. Changing a stored value to zero
+    preserves its position. A failed native update closes the solver.
 
     Params:
         pValues = One finite value per position, or per stored entry if positions are omitted.
@@ -514,10 +530,10 @@ struct Solver
     /**
     Update the constraint matrix A and keep the current P.
 
-    Pass just `aValues` to replace all entries in the original CSC order.
+    Pass just `aValues` to replace all stored entries in the original CSC order.
     To change selected entries, pass their positions in `problem.A.values`
     as the second argument. For example, `updateA([1.5], [1])` changes
-    the second stored entry.
+    the second stored entry. A failed native update closes the solver.
 
     Params:
         aValues = One finite value per position, or per stored entry if positions are omitted.
@@ -744,7 +760,7 @@ struct Solver
     primal infeasibility only `y` receives a certificate. For dual
     infeasibility only `x` receives a certificate. Nonconvex termination
     leaves both buffers untouched. Always check the returned status before
-    reading reused buffers.
+    reading reused buffers. On API failure both buffers keep their values.
 
     Params:
         x = Exactly `variableCount` doubles.

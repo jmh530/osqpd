@@ -1,4 +1,6 @@
 <style>
+.qp-bookmarks > a { display:none }
+.qp-bookmarks > a:target { display:block; scroll-margin-top:6rem }
 .qp-intro { display:grid; grid-template-columns:1.1fr 1fr; gap:4%; align-items:center }
 .qp-intro h1 { font-size:clamp(38px,4.6vw,62px); letter-spacing:-.055em; line-height:1.06; margin-bottom:18px }
 .qp-intro h1 span,.qp-intro small { color:var(--accent) }
@@ -17,9 +19,31 @@
   .qp-intro a { font-size:14px; padding:8px 12px }
 }
 </style>
+<!-- Keep links to the original overview working when guides move. -->
+<div class="qp-bookmarks">
+  <a id="install-the-native-dependency" href="installation.html">Go to OSQP installation</a>
+  <a id="use-dub" href="installation.html#use-dub">Go to DUB setup</a>
+  <a id="build-without-dub" href="installation.html#build-without-dub">Go to building without DUB</a>
+  <a id="run-the-repository-example" href="installation.html#work-from-a-local-checkout">Go to running the repository example</a>
+  <a id="results-and-errors" href="results.html">Go to results and errors</a>
+  <a id="storage-and-diagnostics" href="results.html#inspect-diagnostics">Go to diagnostics and output storage</a>
+  <a id="settings" href="results.html#choose-settings">Go to solver settings</a>
+  <a id="problem-data" href="problem.html">Go to defining a problem</a>
+  <a id="read-the-sparse-matrices" href="problem.html#store-the-matrices-by-column">Go to sparse matrix storage</a>
+  <a id="describe-the-cost-and-bounds" href="problem.html#separate-the-quadratic-and-linear-costs">Go to costs and bounds</a>
+  <a id="guides-and-api-reference" href="#guides-and-examples">Go to guides and examples</a>
+</div>
+<script>
+function followOldBookmark() {
+  const link = document.getElementById(location.hash.slice(1));
+  if (link?.matches(".qp-bookmarks > a")) location.replace(link.href);
+}
+document.addEventListener("DOMContentLoaded", followOldBookmark);
+window.addEventListener("hashchange", followOldBookmark);
+</script>
 <section class="qp-intro">
   <div>
-    <small>osqpd · Development version</small>
+    <small>osqpd · Documentation for master</small>
     <h1>Quadratic<br>programming <span>in D</span></h1>
     <p>Solve convex quadratic programs with OSQP 1.0.0. Pass D slices for a single solve or reuse a solver as costs and constraints change.</p>
     <nav aria-label="Get started">

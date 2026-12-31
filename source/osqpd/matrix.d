@@ -2,9 +2,10 @@
 Describe a quadratic program with zero-based compressed sparse column (CSC)
 matrices and D slices.
 
-Constructing a view or a problem leaves the input data in place. Keep its
-arrays alive and unchanged while the solver reads them. Setup validates
-the problem and copies it into native storage.
+`CscView` and `Problem` borrow the input arrays. Keep the arrays alive and
+unchanged while the solver reads them. Setup validates the problem and
+copies it into native storage. Subsequent updates affect the open solver
+and leave the original `Problem` unchanged.
 */
 module osqpd.matrix;
 
@@ -15,7 +16,8 @@ static assert(is(c.OSQPFloat == double), "osqpd requires double-precision OSQP")
 static assert(is(c.OSQPInt == int) || is(c.OSQPInt == long));
 static assert(c.OSQPSettings.alignof >= double.alignof, "Use unpacked OSQP settings");
 
-/// Use this signed type for offsets and row indices. Its width follows the installed OSQP build.
+/// Use this type for column offsets, row indices and matrix update positions.
+/// It is `int` with 32-bit OSQP indices and `long` with 64-bit indices.
 alias Index = c.OSQPInt;
 /// OSQP's finite sentinel. Use `-infinity` for a missing lower bound and `infinity` for a missing upper bound.
 enum double infinity = c.OSQP_INFTY;
@@ -62,7 +64,9 @@ slices. Copying the view shares the same storage.
 
 For column j, read `indices` and `values` from `offsets[j]` up to, but
 excluding, `offsets[j + 1]`. Equal offsets describe an empty column.
-Use `validate` to check a view before setup.
+Use `validate(true)` for the upper triangle of P and `validate()` for A.
+Keep an explicit zero wherever you may need a nonzero coefficient in a
+later $(LINK2 solver.html#Solver.updateMatrices, matrix update).
 */
 struct CscView
 {
@@ -195,8 +199,10 @@ private bool fitsOrdering(ulong dimension, ulong offDiagonal) @safe pure nothrow
 Minimize `0.5 * x' P x + q' x` subject to `lower <= A x <= upper`.
 
 There are n variables and m constraint rows. The slices are borrowed.
-Set both bounds of a row to the same finite value for an equality.
-Use the module's finite `infinity` sentinel for one-sided constraints.
+Set both bounds of a row to the same value for an equality. Ordinary
+bounds must lie strictly between `-infinity` and `infinity`. Use those
+finite sentinels for a missing lower or upper bound respectively.
+For no constraints, use $(LINK2 #_Problem.unconstrained, Problem.unconstrained).
 */
 struct Problem
 {
