@@ -63,6 +63,21 @@ private void batch(ref Solver solver) @safe nothrow @nogc
     assert(status.ok && info.status == SolveStatus.solved);
     assert(abs(x[0] - .25) < 1e-6 && abs(x[1] - .25) < 1e-6);
 
+    // Change the diagonal of P and restore the original equality in A.
+    // Both update methods borrow the stack arrays only during the call.
+    Index[2] positions = [0, 2];
+    double[2] values = [4, 2];
+    status = solver.tryUpdateP(values[], positions[]);
+    assert(status.ok);
+    values[] = 1;
+    status = solver.tryUpdateA(values[], positions[]);
+    assert(status.ok);
+    values[] = 0;
+    positions[] = -1;
+    status = solver.trySolveInto(x[], y[], info);
+    assert(status.ok && info.status == SolveStatus.solved);
+    assert(abs(x[0] - 1.0 / 3) < 1e-6 && abs(x[1] - 2.0 / 3) < 1e-6);
+
     // Restore both matrices for the original infeasibility check.
     p[0] = 4;
     p[1] = 1;

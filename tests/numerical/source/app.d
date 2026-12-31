@@ -155,10 +155,37 @@ private void checkMatrixUpdates(bool scale) @safe
     auto settings = accurate();
     if (!scale) settings.scaling = 0;
     auto solver = Solver(p, settings);
-    foreach (i; 0 .. 20)
+    foreach (i; 0 .. 40)
     {
         auto next = generate(17, random).problem;
-        if (i % 2)
+        if (i % 4 >= 2)
+        {
+            // Keep an independent full array for the fresh setup. Exercise
+            // noncontiguous positions in different columns on each update.
+            const changeP = i % 2 == 0;
+            auto current = changeP ? p.P.values.dup : p.A.values.dup;
+            auto replacement = changeP ? next.P.values : next.A.values;
+            Index[] positions;
+            double[] values;
+            foreach (j, ref value; current)
+            {
+                if (uniform(0, 3, random)) continue;
+                positions ~= cast(Index) j;
+                value = replacement[j];
+                values ~= value;
+            }
+            if (changeP)
+            {
+                p.P.values = current;
+                solver.updateP(values, positions);
+            }
+            else
+            {
+                p.A.values = current;
+                solver.updateA(values, positions);
+            }
+        }
+        else if (i % 2)
         {
             p.A = next.A;
             solver.updateA(p.A.values);
@@ -260,7 +287,7 @@ void main() @safe
     checkFamily(4096, random, true);
     checkMatrixUpdates(false);
     checkMatrixUpdates(true);
-    writeln("40 independent matrix updates matched fresh setups");
+    writeln("40 full and 40 indexed matrix updates matched fresh setups");
     checkConditioning();
     checkCertificates();
     writeln("99 known optima, conditioning and certificate checks passed");

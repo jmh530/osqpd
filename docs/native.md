@@ -160,6 +160,13 @@ and [solution storage](https://github.com/osqp/osqp/blob/v1.0.0/src/auxil.c).
   an empty slice succeeds without a native call. Otherwise QDLDL refactors
   the system even when only one matrix changes. Use `updateMatrices` for
   simultaneous changes to avoid a second refactorization.
+- For indexed updates, OSQP's [CSC update loop](https://github.com/osqp/osqp/blob/v1.0.0/algebra/_common/csc_math.c)
+  uses each position directly as an array index. The wrapper checks that
+  positions are in range and strictly increasing before entering C. This
+  rules out duplicates in one pass without allocating scratch space. OSQP
+  borrows both slices during the call. Two empty slices skip the call even
+  if the matrix has stored entries. With scaling enabled, OSQP rescales
+  the problem and updates the full linear system after an indexed change.
 - Call `solver.updateBounds(newLower, currentUpper)` to change only the
   lower bounds. Passing both sides lets D check their ordering without
   holding two extra vectors. Native validation and a failed refactorization
