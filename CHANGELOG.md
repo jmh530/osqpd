@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (unreleased)
+
+This release adds three ways to update a problem without rebuilding the
+solver. Existing calls still work. The native dependency remains OSQP 1.0.0.
+
+### Reuse a solver
 
 - Use `Solver.updateVectors(q, lower, upper)` or `Solver.tryUpdateVectors`
   to change the linear cost and both bounds in one OSQP call. The solver
@@ -11,6 +16,19 @@
 - Pass a second slice of zero-based positions to `updateP`, `updateA` or
   their `try` variants to change selected entries in the CSC value array.
   Positions must be strictly increasing. All other entries keep their values.
+
+The [reusable solver example](example/source/app.d) shows all three updates.
+The [benchmarks](benchmarks/README.md) compare them with the corresponding
+C calls and measure allocation separately from timing.
+
+### Installation and documentation
+
+- To upgrade from 0.1.x, change the osqpd dependency in `dub.json` to
+  `"~>0.2.0"` and run `dub upgrade osqpd` once the release is on DUB.
+  A compatible OSQP installation needs no changes.
+- The [installation guide](docs/installation.md) now covers DUB projects
+  and direct builds with DMD and LDC. The [documentation site](https://jmh530.github.io/osqpd/)
+  includes searchable API documentation and follows `master`.
 
 ## 0.1.0 (2026-12-28)
 

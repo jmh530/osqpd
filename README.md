@@ -72,15 +72,17 @@ From your application directory, add [osqpd](https://code.dlang.org/packages/osq
 dub add osqpd
 ```
 
-To select the 0.1.x series by hand, add `"osqpd": "~>0.1.0"` under
-`dependencies` in `dub.json`. For a [new project](docs/installation.md#use-dub),
-save the [first example](#a-first-solve) as `source/app.d` and run `dub run`.
+For a [new project](docs/installation.md#use-dub), save the
+[first example](#a-first-solve) as `source/app.d` and run `dub run`.
+To select the 0.2.x series, use `"osqpd": "~>0.2.0"` under `dependencies`
+in `dub.json`. If 0.2.0 is not yet on DUB, use a
+[local checkout](docs/installation.md#work-from-a-local-checkout) to try the new solver methods.
 
 ### Build without DUB
 
 Save the [first example](#a-first-solve) as `app.d` and follow the
 [direct DMD and LDC instructions](docs/installation.md#build-without-dub)
-to compile it with the wrapper sources from `v0.1.0`.
+to compile it with the wrapper sources.
 
 ### Run the repository example
 
@@ -88,7 +90,7 @@ From an [osqpd checkout](docs/installation.md#work-from-a-local-checkout),
 run `dub run --root=example --compiler=ldc2 --skip-registry=all`. Substitute
 `dmd` for `ldc2` to use DMD. The [example](example/source/app.d) solves the
 problem above, changes the cost and makes the bounds infeasible. It then
-restores feasibility and changes each matrix in turn.
+restores feasibility, replaces each matrix in turn and changes selected entries.
 
 ## Reuse a solver
 
@@ -118,28 +120,27 @@ arrays after setup. Updates affect the workspace and leave the original
   just one side, pass the current values of the other side again.
 - `updateVectors(q, lower, upper)` replaces the cost and bounds in one OSQP
   call. If any vector fails validation, all three keep their previous values.
-  Use `tryUpdateVectors` to get an `ApiStatus` without throwing. Both methods
-  are available in the development version. With v0.1.0, call `updateCost`
-  and `updateBounds` separately.
 - `updateP(pValues)` replaces the upper triangle of P and keeps the current A.
-  `updateA(aValues)` replaces A and keeps the current P. The development
-  version provides both methods and their `tryUpdateP` and `tryUpdateA` forms.
+  `updateA(aValues)` replaces A and keeps the current P.
   If the selected matrix has no stored entries, pass an empty slice.
   The call succeeds without entering OSQP or refactoring the system.
 - To change selected entries, pass their positions as a second argument.
-  For example, `solver.updateP([4, 2], [0, 2])` sets the first and third
-  stored values of P to 4 and 2. Positions are zero-based offsets into
+  For example, `solver.updateP([6, 3], [0, 2])` sets the first and third
+  stored values of P to 6 and 3. Positions are zero-based offsets into
   `CscView.values`. Supply an `Index[]` in strictly increasing order and
   one finite value per position. Two empty slices leave the solver unchanged.
-  The development version supports this form for `updateP`, `updateA`
-  and their `try` variants.
-- Use `updateMatrices(pValues, aValues)` when both matrices change or when
-  using v0.1.0. Updating both matrices together takes one refactorization.
+- Use `updateMatrices(pValues, aValues)` when both matrices change.
+  Updating both matrices together takes one refactorization.
 - Warm starting is on by default. Calling `warmStart(x)`, `warmStart(null, y)`
   or `warmStart(x, y)` supplies iterates and enables warm starting even if
   you disabled it at setup. An omitted iterate keeps its
   current value. `coldStart()` zeros the iterates for the next solve
   and preserves the warm-start setting.
+
+`updateVectors`, `updateP` and `updateA` require osqpd 0.2.0 or later.
+Their `tryUpdateVectors`, `tryUpdateP` and `tryUpdateA` variants return an
+`ApiStatus` without throwing or allocating D GC memory. With 0.1.x, call
+`updateCost` and `updateBounds` separately and pass both arrays to `updateMatrices`.
 
 For full replacements, supply one finite value per stored entry in the
 original CSC order. Include explicit zeros at setup for positions that
@@ -300,7 +301,7 @@ if (info.status == SolveStatus.solved)
 - [Preview the documentation site](site/README.md) or [generate just the API reference](docs/native.md#build-the-api-reference) with your installed headers.
 - [Native interface notes](docs/native.md) explain ImportC, ABI checks and ownership.
   Use `import osqpd.raw;` to access the [OSQP C API](https://osqp.org/docs/interfaces/C.html).
-- The [0.1.0 release checklist](docs/0.1.0.md) includes native sanitizer checks.
+- The [0.2.0 release checklist](docs/0.2.0.md) covers compatibility, packaging and native sanitizer checks.
 
 ## License
 
