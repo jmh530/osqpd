@@ -72,8 +72,10 @@ through `result.info` and directly, for example `result.iterations`.
 
 ## Choose settings
 
-Start with `Settings settings;` for OSQP defaults. Change fields before
-setup. An open solver has its own copy.
+Start with `Settings settings;` for OSQP defaults. An open solver has
+its own copy. On the development branch, you can
+[change settings between solves](reuse.md#change-settings-between-solves).
+The 0.2.0 release takes settings only at setup.
 
 - Set `verbose` to false to suppress progress reports. Native errors can
   still print diagnostics.
@@ -81,7 +83,7 @@ setup. An open solver has its own copy.
   nonnegative, and at least one must be positive. The first example sets
   both to 1e-8 to make the printed answer easy to check.
 - Set `polishing` to true to request refinement. `scaling` defaults to
-  ten passes. Zero disables scaling.
+  ten passes. Zero disables scaling. Choose scaling at setup.
 - `maxIterations` limits work per solve. The default is 4000.
 - Check `Settings.supportsTimeLimit` before setting `timeLimit` in seconds.
   A custom limit requires an OSQP build with profiling. The first budget

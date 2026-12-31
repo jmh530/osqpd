@@ -117,13 +117,66 @@ from zero until you explicitly enable warm starting.
   and one per constraint in y. Any explicit warm start enables warm starting.
 - `coldStart()` zeros the iterates and preserves the warm-start setting.
 
+## Change settings between solves
+
+**Development version.** The runtime settings API is available in a
+[local checkout](installation.md#work-from-a-local-checkout). With osqpd
+0.2.0, set up a new solver to change settings.
+
+If a solve reaches its iteration limit, you can give the next solve a
+larger budget and start from the last iterate. To try this, go back to
+the [first solve](../README.md#a-first-solve). Replace the lines inside
+`main` starting at `Settings settings;` with the code below. The first
+solve uses the default tolerances of 0.001 and stops after one iteration.
+The second tightens both tolerances to 1e-8 and requests polishing.
+
+```d
+Settings settings;
+settings.verbose = false;
+settings.maxIterations = 1;
+auto solver = Solver(problem, settings);
+auto first = solver.solve();
+writeln(first.status); // maxIterations
+
+Settings next = solver.settings;
+next.maxIterations = 500;
+next.epsAbs = next.epsRel = 1e-8;
+next.polishing = true;
+solver.updateSettings(next);
+auto result = solver.solve();
+if (result.status == SolveStatus.solved)
+    writeln(result.x, "  ", result.objective);
+else
+    writeln(result.status);
+```
+
+Run the [complete example](../example/settings/source/app.d) with
+`dub run --root=example/settings` from the checkout. The second solve
+returns `[0.3, 0.7]` with objective `1.88`. The new limit of 500 iterations
+applies to each subsequent solve until you change it.
+
+`solver.settings` returns a read-only snapshot of the current options.
+It reflects changes such as `warmStart` enabling warm starting. Declare
+`next` as `Settings` to get an editable copy. Using `auto` keeps the
+snapshot read-only.
+
+`updateSettings` replaces all [exposed options](results.md#choose-settings).
+Starting with a fresh `Settings` would restore defaults for fields you leave out.
+Keep `scaling` unchanged. The solver rejects the entire update if it differs.
+
+For `nothrow @nogc` code, use `solver.tryGetSettings(next)` and
+`solver.tryUpdateSettings(next)`. Check each returned `ApiStatus`.
+If an update fails, the current settings and workspace stay intact.
+Reading a closed solver returns an error and resets `next` to `Settings.init`.
+
 ## Manage the workspace
 
 A local solver releases its workspace on scope exit. You can also call
 `close()` repeatedly. To transfer ownership, use `std.algorithm.mutation.move`.
 The source becomes closed. A default-constructed, closed or moved-from
 solver accepts `trySetup(problem, settings)`. Set up again to change the
-dimensions, stored positions or [solver settings](results.md#choose-settings).
+dimensions, stored positions or scaling. On the development branch you
+can [change the other settings](#change-settings-between-solves) on an open solver.
 
 For nonthrowing updates, use the corresponding `try` method, such as
 `tryUpdateVectors` or `tryUpdateP`. Check the returned `ApiStatus` before

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Get an editable copy with `Settings next = solver.settings;` and apply
+changes with `solver.updateSettings(next)`. You can change tolerances,
+iteration and time limits, logging, polishing and warm starting while keeping
+the same workspace. Scaling still requires a new setup. The nonthrowing methods
+`tryGetSettings` and `tryUpdateSettings` use no D GC memory. See
+[Change settings between solves](docs/reuse.md#change-settings-between-solves).
+
 ## 0.2.0 (2026-12-31)
 
 This release adds three ways to update a problem without rebuilding the
