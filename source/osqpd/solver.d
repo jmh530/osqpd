@@ -30,6 +30,14 @@ private template native(alias fn)
     enum native = cast(Reviewed) &fn;
 }
 
+// ImportC omits valueless macros. Check the generated CMake directive once.
+private enum bool profilingEnabled = () {
+    import std.string : splitLines, strip;
+    foreach (line; import("osqp_configure.h").splitLines)
+        if (line.strip == "#define OSQP_ENABLE_PROFILING") return true;
+    return false;
+}();
+
 /**
 Start with `Settings settings;` for a new solver. To change an open solver,
 edit a copy of $(LINK2 #Solver.settings, Solver.settings) and pass it to
@@ -41,13 +49,7 @@ The defaults below apply to OSQP 1.0.0 with the built-in CPU backend.
 struct Settings
 {
     /// Whether the installed OSQP 1.0.0 build can enforce a time limit.
-    enum bool supportsTimeLimit = () {
-        // ImportC omits valueless macros. Check the generated CMake directive.
-        import std.string : splitLines, strip;
-        foreach (line; import("osqp_configure.h").splitLines)
-            if (line.strip == "#define OSQP_ENABLE_PROFILING") return true;
-        return false;
-    }();
+    enum bool supportsTimeLimit = profilingEnabled;
 
     /// Print progress reports by default. OSQP may still print diagnostics when this is false.
     bool verbose = c.OSQP_VERBOSE != 0;
@@ -154,7 +156,18 @@ enum PolishStatus : Index
     noActiveSet = c.OSQP_POLISH_NO_ACTIVE_SET_FOUND
 }
 
-/// Scalar diagnostics, independent of solver lifetime.
+/**
+Scalar diagnostics for one solve, independent of solver lifetime.
+
+If OSQP 1.0.0 times out just after a termination check, it can return
+new iterates with older diagnostics. In this case both residuals,
+`rhoEstimate` and the objectives and gap for the iterate are `double.nan`.
+The native status can be `timeLimit` or an inaccurate outcome.
+
+Times are native OSQP measurements in seconds. All five are `double.nan`
+when profiling is disabled or no solve has completed. A measured phase
+can take zero seconds at the clock's resolution.
+*/
 struct SolveInfo
 {
     /// Reason the solve ended. Check this before using any vector or the objective.
@@ -170,6 +183,28 @@ struct SolveInfo
     double primalResidual;
     /// Infinity norm of the stationarity residual `P x + q + A' y`.
     double dualResidual;
+    /// Dual objective at the returned iterate, or `double.nan` without an iterate.
+    double dualObjective;
+    /// Signed primal objective minus dual objective, or `double.nan` without an iterate.
+    double dualityGap;
+    /// Number of changes OSQP made to the ADMM penalty parameter rho during this solve.
+    Index rhoUpdates;
+    /// Estimate of rho from the final residuals before polishing. The solver may use a different rho.
+    double rhoEstimate;
+
+    /// Whether the installed OSQP build records native timings.
+    enum bool supportsTiming = profilingEnabled;
+    /// Original workspace setup time, retained across solves.
+    double setupTime;
+    /// Time spent solving, excluding setup, updates and polishing.
+    double solveTime;
+    /// Time OSQP spent updating problem data since setup or the previous solve.
+    /// This can include the wrapper's empty update to clear the previous status.
+    double updateTime;
+    /// Time OSQP recorded for refinement. Zero when profiling is enabled and polishing was skipped.
+    double polishTime;
+    /// Solve and polish time plus setup time on the first solve or update time on later solves.
+    double runTime;
 
     /// Whether the output contains a primal infeasibility certificate, including an inaccurate one.
     bool hasPrimalCertificate() const @safe pure nothrow @nogc
@@ -186,7 +221,7 @@ struct SolveInfo
     }
 
     /// True for both solved statuses and for time or iteration limits.
-    /// A limit can leave an iterate that violates the constraints.
+    /// A limit can leave an infeasible iterate or unavailable diagnostics.
     bool hasIterate() const @safe pure nothrow @nogc
     {
         return status == SolveStatus.solved || status == SolveStatus.solvedInaccurate ||
@@ -806,11 +841,53 @@ struct Solver
         if (info.status == SolveStatus.solved && handle.settings.polishing != 0)
             info.polishing = cast(PolishStatus) data.status_polish;
         info.iterations = data.iter;
+        info.rhoUpdates = data.rho_updates;
+        static if (SolveInfo.supportsTiming)
+        {
+            info.setupTime = data.setup_time;
+            info.solveTime = data.solve_time;
+            info.updateTime = data.update_time;
+            info.polishTime = data.polish_time;
+            info.runTime = data.run_time;
+            if (staleAfterTimeout(info.status, data.iter, *handle.settings))
+            {
+                // Infeasibility sentinels depend only on status. Leave the
+                // iterate-dependent fields at their default NaNs.
+                if (info.hasPrimalCertificate || info.hasDualCertificate)
+                    info.objective = data.obj_val;
+                return ApiStatus.init;
+            }
+        }
         // OSQP 1.0.0 casts the integer 0x7fc00000 to a finite OSQPFloat.
         info.objective = info.status == SolveStatus.nonConvex ? double.nan : data.obj_val;
         info.primalResidual = data.prim_res;
         info.dualResidual = data.dual_res;
+        // OSQP leaves intermediate objective diagnostics in place for certificates.
+        // Keep the default NaNs whenever there is no corresponding iterate.
+        if (info.hasIterate)
+        {
+            info.dualObjective = data.dual_obj_val;
+            info.dualityGap = data.duality_gap;
+        }
+        info.rhoEstimate = data.rho_estimate;
         return ApiStatus.init;
+    }
+
+    // OSQP 1.0.0 checks the clock after advancing x and y but before
+    // refreshing the termination flag. If the preceding step was a check,
+    // it skips update_info and reports that step's count and cached P*x.
+    // The relaxed test can replace the timeout with an inaccurate status.
+    // At max_iter the same status comes from an ordinary iteration limit.
+    private static bool staleAfterTimeout(SolveStatus status, Index iterations,
+        ref const c.OSQPSettings settings) @safe pure nothrow @nogc
+    {
+        const earlyInaccurate = iterations < settings.max_iter &&
+            (status == SolveStatus.solvedInaccurate ||
+             status == SolveStatus.primalInfeasibleInaccurate ||
+             status == SolveStatus.dualInfeasibleInaccurate);
+        return (status == SolveStatus.timeLimit || earlyInaccurate) &&
+            iterations > 0 && settings.check_termination > 0 &&
+            iterations % settings.check_termination == 0;
     }
 
     /**
@@ -933,6 +1010,7 @@ struct Solver
 @safe unittest
 {
     // Simulate osqp_solve exiting before it refreshes an earlier solution.
+    import std.math : isNaN;
     static Index failedSolve(c.OSQPSolver*) @safe nothrow @nogc { return 1; }
     auto p = exampleProblem();
     auto solver = Solver(p, accurate());
@@ -941,6 +1019,8 @@ struct Solver
     auto failure = solver.run!failedSolve(info);
     assert(!failure.ok && failure.nativeCode == 1 && !solver.isOpen);
     assert(info.status == SolveStatus.unsolved);
+    assert(isNaN(info.dualObjective) && isNaN(info.dualityGap));
+    assert(info.rhoUpdates == 0 && isNaN(info.rhoEstimate) && isNaN(info.runTime));
     assert(!solver.variableCount && !solver.constraintCount);
     SolveResult result;
     assert(!solver.trySolve(result).ok);
@@ -957,18 +1037,78 @@ struct Solver
     assert(result.status == SolveStatus.solved && result.iterations > 0);
     assert(abs(result.x[0] - .3) < 1e-6 && abs(result.x[1] - .7) < 1e-6);
     assert(abs(result.objective - 1.88) < 1e-6 && result.y.length == 3);
+    assert(abs(result.dualObjective - 1.88) < 1e-6 && abs(result.dualityGap) < 1e-6);
     assert(result.primalResidual < 1e-6 && result.dualResidual < 1e-6);
     assert(result.polishing == PolishStatus.notPerformed);
     assert(!result.primalCertificate.length && !result.dualCertificate.length);
     settings.maxIterations = 1;
     assert(trySolve(p, result, settings).ok);
     assert(result.status == SolveStatus.maxIterations && result.x.length == 2);
+    // The first iterate is infeasible and the native gap is signed.
+    assert(result.dualityGap < 0);
+    assert(abs(result.objective - result.dualObjective - result.dualityGap) < 1e-10);
     assert(!trySolve(Problem.init, result).ok && !result.x.length);
 }
 
 @safe unittest
 {
-    import std.math : abs;
+    import std.math : abs, isNaN;
+    auto settings = accurate();
+    settings.polishing = true;
+    auto solver = Solver(exampleProblem(), settings);
+    double[2] x;
+    double[3] y;
+
+    // Check the snapshots against the same native solve. Never compare
+    // clock readings across workspaces or require a nonzero duration.
+    void check(ref const SolveInfo info, bool first) @safe
+    {
+        const data = solver.handle.info;
+        assert(info.rhoUpdates == data.rho_updates && info.rhoEstimate == data.rho_estimate);
+        assert(info.rhoEstimate > 0 && isFinite(info.rhoEstimate));
+        static if (SolveInfo.supportsTiming)
+        {
+            assert(info.setupTime == data.setup_time && info.solveTime == data.solve_time);
+            assert(info.updateTime == data.update_time && info.polishTime == data.polish_time);
+            assert(info.runTime == data.run_time);
+            const overhead = first ? info.setupTime : info.updateTime;
+            assert(abs(info.runTime - (overhead + info.solveTime + info.polishTime)) < 1e-12);
+        }
+        else
+        {
+            assert(isNaN(info.setupTime) && isNaN(info.solveTime) && isNaN(info.updateTime));
+            assert(isNaN(info.polishTime) && isNaN(info.runTime));
+        }
+    }
+
+    auto first = solver.solve();
+    check(first.info, true);
+    assert(first.polishing == PolishStatus.success && first.rhoUpdates > 0);
+    assert(first.dualObjective == solver.handle.info.dual_obj_val);
+    assert(first.dualityGap == solver.handle.info.duality_gap);
+
+    settings.polishing = false;
+    solver.updateSettings(settings);
+    auto second = solver.solveInto(x[], y[]);
+    check(second, false);
+    assert(second.status == SolveStatus.solved && second.rhoUpdates == 0);
+    static if (SolveInfo.supportsTiming)
+        assert(second.setupTime == first.setupTime && second.polishTime == 0);
+
+    solver.updateBounds([1, .6, .6], [1, .7, .7]);
+    assert(solver.trySolveInto(x[], y[], second).ok);
+    check(second, false);
+    assert(second.hasPrimalCertificate && isNaN(second.dualObjective) && isNaN(second.dualityGap));
+    assert(!solver.trySolveInto(null, null, second).ok);
+    assert(isNaN(second.setupTime) && isNaN(second.solveTime) && isNaN(second.updateTime));
+    assert(isNaN(second.polishTime) && isNaN(second.runTime));
+    solver.close();
+    assert(abs(first.dualObjective - 1.88) < 1e-6 && abs(first.dualityGap) < 1e-6);
+}
+
+@safe unittest
+{
+    import std.math : abs, isNaN;
     auto p = Problem(CscView(1, 1, [0, 1], [0], [2]), [-4],
         CscView(0, 1, [0, 0], null, null), null, null);
     auto result = solve(p, accurate());
@@ -977,6 +1117,7 @@ struct Solver
     p.P = CscView(1, 1, [0, 0], null, null);
     auto unbounded = solve(p, accurate());
     assert(unbounded.hasDualCertificate && unbounded.dualCertificate[0] > .99);
+    assert(isNaN(unbounded.dualObjective) && isNaN(unbounded.dualityGap));
     assert(!unbounded.x.length && !unbounded.y.length);
 }
 
@@ -1275,6 +1416,53 @@ struct Solver
 
 @safe unittest
 {
+    // Simulate a timeout immediately after a termination check without
+    // depending on clock resolution or the speed of the test machine.
+    import std.math : isNaN;
+    static Index timeout(c.OSQPSolver* s) @safe nothrow @nogc
+    {
+        s.info.status_val = c.OSQP_TIME_LIMIT_REACHED;
+        s.info.iter = 2 * s.settings.check_termination;
+        s.info.obj_val = s.info.dual_obj_val = s.info.duality_gap = 1;
+        s.info.prim_res = s.info.dual_res = s.info.rho_estimate = 2;
+        s.info.rho_updates = 3;
+        s.info.solve_time = 0.125;
+        return 0;
+    }
+
+    static if (SolveInfo.supportsTiming)
+    {
+        auto solver = Solver(exampleProblem(), accurate());
+        auto info = solver.solve().info;
+        assert(solver.run!timeout(info).ok && solver.isOpen);
+        assert(info.status == SolveStatus.timeLimit && info.hasIterate);
+        assert(info.iterations > 0 && info.rhoUpdates == 3 && info.solveTime == 0.125);
+        assert(isNaN(info.objective) && isNaN(info.dualObjective) && isNaN(info.dualityGap));
+        assert(isNaN(info.primalResidual) && isNaN(info.dualResidual) && isNaN(info.rhoEstimate));
+        assert(solver.solve().status == SolveStatus.solved);
+    }
+
+    c.OSQPSettings config;
+    config.check_termination = 7;
+    config.max_iter = 21;
+    assert(!Solver.staleAfterTimeout(SolveStatus.timeLimit, 0, config));
+    assert(!Solver.staleAfterTimeout(SolveStatus.timeLimit, 6, config));
+    assert(Solver.staleAfterTimeout(SolveStatus.timeLimit, 7, config));
+    assert(!Solver.staleAfterTimeout(SolveStatus.timeLimit, 8, config));
+    assert(!Solver.staleAfterTimeout(SolveStatus.solved, 7, config));
+    assert(!Solver.staleAfterTimeout(SolveStatus.maxIterations, 21, config));
+    foreach (status; [SolveStatus.solvedInaccurate, SolveStatus.primalInfeasibleInaccurate,
+                      SolveStatus.dualInfeasibleInaccurate])
+    {
+        assert(Solver.staleAfterTimeout(status, 14, config));
+        assert(!Solver.staleAfterTimeout(status, 21, config));
+    }
+    config.check_termination = 0;
+    assert(!Solver.staleAfterTimeout(SolveStatus.timeLimit, 7, config));
+}
+
+@safe unittest
+{
     import std.exception : assertThrown;
     auto p = Problem.unconstrained(CscView.diagonal([1]), [-1]);
     auto settings = accurate();
@@ -1289,6 +1477,7 @@ struct Solver
         assert(solver.trySetup(p, settings).ok);
         auto result = solver.solve();
         assert(result.status == SolveStatus.timeLimit && result.hasIterate);
+        assert(isFinite(result.dualObjective) && isFinite(result.dualityGap));
         assert(result.x.length == 1 && solver.isOpen);
     }
     else
@@ -1311,6 +1500,7 @@ struct Solver
     auto solver = Solver(p, settings);
     auto result = solver.solve();
     assert(result.status == SolveStatus.nonConvex && isNaN(result.objective));
+    assert(isNaN(result.dualObjective) && isNaN(result.dualityGap));
     assert(!result.x.length && !result.y.length && solver.isOpen);
     double[1] x = 42;
     auto info = solver.solveInto(x[], null);

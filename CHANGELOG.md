@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+Inspect the dual objective, signed duality gap, adaptive rho statistics
+and native timings through `SolveInfo` or `SolveResult`. Check
+`SolveInfo.supportsTiming` for profiling support. Rebuild applications
+that use these structs because both have grown. See
+[Solve diagnostics](docs/results.md#compare-the-objectives-and-inspect-rho).
+
+When OSQP 1.0.0 times out just after a termination check, osqpd now
+returns `double.nan` for unreliable objectives, the gap, residuals and
+rho estimate. The returned vectors and native status are unchanged.
+
 Change selected entries of P and A in one refactorization with
 `solver.updateMatrices(pValues, pPositions, aValues, aPositions)` or
 its nonthrowing `tryUpdateMatrices` counterpart. The existing two-array

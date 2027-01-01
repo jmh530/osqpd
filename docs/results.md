@@ -70,6 +70,71 @@ through `result.info` and directly, for example `result.iterations`.
 | `dualResidual` | Infinity norm of the stationarity residual `P x + q + A' y`. |
 | `polishing` | Outcome of the optional refinement step. A failed refinement can still leave a solved problem. |
 
+### Compare the objectives and inspect rho
+
+**Development version.** The additional diagnostics below and the timing
+fields are available in a [checkout](installation.md#work-from-a-local-checkout).
+The fields in the table above also work with osqpd 0.2.0.
+
+In the [first example](../README.md#a-first-solve), both objectives
+approach 1.88 as the solver converges. Add these lines after the solve
+to see how closely they agree.
+
+```d
+if (result.hasIterate)
+{
+    writeln("Primal and dual objectives = ", result.objective, " and ", result.dualObjective);
+    writeln("Signed gap = ", result.dualityGap);
+}
+writeln("Rho updates = ", result.rhoUpdates, ", estimated rho = ", result.rhoEstimate);
+```
+
+`dualityGap` is the primal objective minus the dual objective. OSQP
+reports a signed value, so it can be negative. At a limit, the last
+iterate may violate the constraints. Check `status` before treating the
+result as optimal. Without an iterate, `dualObjective` and `dualityGap`
+are both `double.nan`.
+
+Rho is the penalty parameter that OSQP adjusts to balance the primal
+and dual residuals. `rhoUpdates` counts adjustments during this solve.
+`rhoEstimate` is OSQP's estimate from the residuals before polishing.
+It can differ from the value OSQP used.
+
+**Time limits.** If OSQP 1.0.0 runs out of time just after a termination
+check, some diagnostics can describe an earlier step. In this case the
+development version of osqpd returns `double.nan` for both residuals and
+`rhoEstimate`. If you get an iterate, both objectives and the gap are also
+`double.nan`. An infeasibility result keeps its objective sentinel.
+
+The vectors, status, counts and timings remain available. OSQP can report
+an inaccurate outcome after its final check, so `hasIterate` alone cannot
+tell you whether the gap is available. Use `isFinite` from `std.math`
+before comparing the gap with a tolerance. See
+[native timeout handling](native.md#ownership-and-repeated-solves).
+
+### Read native timings
+
+OSQP reports seconds when built with profiling. A skipped phase or a
+duration below the clock's resolution can read as zero. Without profiling
+all five timing fields are `double.nan`. Check support at compile time.
+
+```d
+static if (SolveInfo.supportsTiming)
+    writeln("Native run time = ", result.runTime, " s");
+```
+
+| Field | What OSQP measures |
+| --- | --- |
+| `setupTime` | Initial workspace setup. This value stays the same on later solves. |
+| `updateTime` | Data updates since setup or the previous solve. An internal update to [clear the previous status](native.md#ownership-and-repeated-solves) can contribute even if you left the problem unchanged. |
+| `solveTime` | The solve phase, excluding setup, updates and polishing. |
+| `polishTime` | Time recorded for optional refinement. Zero if skipped. |
+| `runTime` | `solveTime + polishTime` plus `setupTime` on the first solve or `updateTime` on subsequent solves. |
+
+These timings exclude D input validation and copying the result into D
+arrays. The [runtime settings example](../example/settings/source/app.d)
+shows the gap after one iteration and the timing for a second solve.
+
 ## Choose settings
 
 Start with `Settings settings;` for OSQP defaults. An open solver has
