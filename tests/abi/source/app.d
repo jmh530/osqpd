@@ -27,7 +27,16 @@ void main()
     field!(OSQPSettings, "polish_refine_iter");
     field!(OSQPInfo, "status_val");
     field!(OSQPInfo, "obj_val");
+    field!(OSQPInfo, "dual_obj_val");
+    field!(OSQPInfo, "duality_gap");
     field!(OSQPInfo, "iter");
+    field!(OSQPInfo, "rho_updates");
+    field!(OSQPInfo, "rho_estimate");
+    field!(OSQPInfo, "setup_time");
+    field!(OSQPInfo, "solve_time");
+    field!(OSQPInfo, "update_time");
+    field!(OSQPInfo, "polish_time");
+    field!(OSQPInfo, "run_time");
     field!(OSQPInfo, "rel_kkt_error");
     field!(OSQPSolution, "prim_inf_cert");
     field!(OSQPSolver, "settings");
@@ -57,8 +66,16 @@ void main()
     assert(code == 0 && s.info.status_val == OSQP_SOLVED);
     auto x = s.solution.x;
     assert(abs(x[0] - .3) < 1e-7 && abs(x[1] - .7) < 1e-7);
-    assert(abs(s.info.obj_val - 1.88) < 1e-7);
-    printf("solution %.8f %.8f %.8f\n", x[0], x[1], s.info.obj_val);
+    const info = s.info;
+    assert(abs(info.obj_val - 1.88) < 1e-7 && abs(info.dual_obj_val - 1.88) < 1e-7);
+    assert(abs(info.duality_gap) < 1e-7 && info.rho_updates >= 0 && info.rho_estimate > 0);
+    static if (Settings.supportsTimeLimit)
+    {
+        assert(info.setup_time >= 0 && info.solve_time >= 0);
+        assert(info.update_time == 0 && info.polish_time == 0);
+        assert(info.run_time == info.setup_time + info.solve_time);
+    }
+    printf("solution %.8f %.8f %.8f %.8f\n", x[0], x[1], info.obj_val, info.dual_obj_val);
 }
 
 private void field(T, string name)()

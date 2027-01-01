@@ -1,5 +1,6 @@
 /* Compile separately with the installed C headers and library. */
 #include <osqp.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,7 +30,16 @@ int main(void) {
     FIELD(OSQPSettings, polish_refine_iter);
     FIELD(OSQPInfo, status_val);
     FIELD(OSQPInfo, obj_val);
+    FIELD(OSQPInfo, dual_obj_val);
+    FIELD(OSQPInfo, duality_gap);
     FIELD(OSQPInfo, iter);
+    FIELD(OSQPInfo, rho_updates);
+    FIELD(OSQPInfo, rho_estimate);
+    FIELD(OSQPInfo, setup_time);
+    FIELD(OSQPInfo, solve_time);
+    FIELD(OSQPInfo, update_time);
+    FIELD(OSQPInfo, polish_time);
+    FIELD(OSQPInfo, run_time);
     FIELD(OSQPInfo, rel_kkt_error);
     FIELD(OSQPSolution, prim_inf_cert);
     FIELD(OSQPSolver, settings);
@@ -53,8 +63,18 @@ int main(void) {
     settings.eps_abs = settings.eps_rel = 1e-9;
     int failed = osqp_setup(&s, &P, q, &A, l, u, 3, 2, &settings) ||
                  osqp_solve(s) || s->info->status_val != OSQP_SOLVED;
-    if (!failed)
-        printf("solution %.8f %.8f %.8f\n", s->solution->x[0],
-               s->solution->x[1], s->info->obj_val);
+    if (!failed) {
+        const OSQPInfo *info = s->info;
+        printf("solution %.8f %.8f %.8f %.8f\n", s->solution->x[0],
+               s->solution->x[1], info->obj_val, info->dual_obj_val);
+        failed = !(fabs(info->duality_gap) < 1e-7 && info->rho_updates >= 0 &&
+                   info->rho_estimate > 0);
+#ifdef OSQP_ENABLE_PROFILING
+        /* Compare the accounting within one run. Durations vary across processes. */
+        failed |= !(info->setup_time >= 0 && info->solve_time >= 0 &&
+                    info->update_time == 0 && info->polish_time == 0 &&
+                    info->run_time == info->setup_time + info->solve_time);
+#endif
+    }
     return osqp_cleanup(s) || failed;
 }
