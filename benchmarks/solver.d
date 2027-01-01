@@ -36,11 +36,14 @@ private void measure(bool owned)(string stage, int reps)
     const run = stage == "solve" || stage == "batch" || stage == "batch-combined";
     const changeP = stage.startsWith("matrix-p");
     const changeA = stage.startsWith("matrix-a");
+    const separate = stage == "matrix-both-separate";
+    const both = separate || stage == "matrix-both-combined";
+    const matrix = changeP || changeA || both;
     const suffix = changeP || changeA ? stage["matrix-p".length .. $] : "";
     const paired = suffix == "-paired";
     const indexed = suffix == "-indexed";
     const expanded = suffix == "-expanded";
-    if (!(create || tune || update || run || changeP || changeA) || reps <= 0 || reps % 2 ||
+    if (!(create || tune || update || run || matrix) || reps <= 0 || reps % 2 ||
         !(!suffix.length || paired || indexed || expanded))
         throw new Exception("Expected a known workload and a positive even count");
 
@@ -48,6 +51,7 @@ private void measure(bool owned)(string stage, int reps)
     foreach (i, ref v; offsets) v = cast(Index) i;
     double[n] ones = 1, eights = 8, lower = 0, x, y;
     Index[n / stride] positions;
+    double[n / stride] weights = 1.5;
     double[n] mixed = 1;
     foreach (i, ref position; positions)
     {
@@ -71,8 +75,7 @@ private void measure(bool owned)(string stage, int reps)
     version (CountNative) const initial = osqpd_counts();
     Solver solver;
     if (!create) solver.trySetup(problem, settings).check();
-    // Neither form of an empty update may add a call to the native trace.
-    // Check before warm-up so these calls stay outside the measurements.
+    // Check empty slices and skipped matrices outside the measurements.
     if (indexed && changeP)
     {
         solver.tryUpdateP(null, null).check();
@@ -83,6 +86,16 @@ private void measure(bool owned)(string stage, int reps)
         solver.tryUpdateA(null, null).check();
         solver.updateA(ones[0 .. 0], positions[0 .. 0]);
     }
+    else if (both && !separate)
+    {
+        auto empty = ones[0 .. 0];
+        auto none = positions[0 .. 0];
+        auto subset = ones[0 .. positions.length];
+        solver.tryUpdateMatrices(null, null, null, null).check();
+        solver.updateMatrices(empty, none, empty, none);
+        solver.updateMatrices(subset, positions[], empty, none);
+        solver.updateMatrices(empty, none, subset, positions[]);
+    }
     foreach (pass; 0 .. 2)
     {
         const count = pass ? reps : 50;
@@ -90,7 +103,7 @@ private void measure(bool owned)(string stage, int reps)
         if (pass && tune) solver.tryUpdateSettings(settings).check();
         if (pass && update && !run)
             solver.tryUpdateVectors(cost[0][], lower[], upper[0][]).check();
-        if (pass && (changeP || changeA))
+        if (pass && matrix)
             solver.tryUpdateMatrices(ones[], ones[]).check();
         version (CountNative) const start = osqpd_counts();
         const allocated = GC.allocatedInCurrentThread();
@@ -106,6 +119,19 @@ private void measure(bool owned)(string stage, int reps)
             if (tune)
             {
                 solver.tryUpdateSettings(i % 2 ? limited : settings).check();
+                continue;
+            }
+            if (both)
+            {
+                auto p = i % 2 ? weights[] : ones[0 .. positions.length];
+                auto a = (i % 2 ? eights[] : ones[])[0 .. positions.length];
+                if (separate)
+                {
+                    solver.tryUpdateP(p, positions[]).check();
+                    solver.tryUpdateA(a, positions[]).check();
+                }
+                else
+                    solver.tryUpdateMatrices(p, positions[], a, positions[]).check();
                 continue;
             }
             if (changeP || changeA)
@@ -167,7 +193,8 @@ private void measure(bool owned)(string stage, int reps)
             solver.updateSettings(settings);
         }
         auto info = solver.solveInto(x[], y[]);
-        if (changeP) check(x[], y[], info.status, .25 / 8, 0, indexed || expanded);
+        if (both) check(x[], y[], info.status, 1.0 / 8, (.25 - 1.5 / 8) / 8, true);
+        else if (changeP) check(x[], y[], info.status, .25 / 8, 0, indexed || expanded);
         else if (changeA) check(x[], y[], info.status, 1.0 / 8, (.25 - 1.0 / 8) / 8, indexed || expanded);
         else check(x[], y[], info.status, update ? .75 : .25, update ? 1.25 : 0);
     }

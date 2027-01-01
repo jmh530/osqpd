@@ -14,15 +14,17 @@ static _Noreturn void fail(const char *reason) {
 static const char *diagonal(const OSQPFloat *values, const OSQPInt *indices, OSQPInt count) {
     if (!indices && !values && count == 0) return "-";
     if (!values || count != (indices ? 8 : 64)) fail("missing values or wrong count");
-    int ones = 1, eights = 1, mixed = 1;
+    int ones = 1, eights = 1, mixed = 1, weights = 1;
     for (OSQPInt i = 0; i < count; ++i) {
         if (indices && indices[i] != 8 * i) fail("wrong position");
         ones &= values[i] == 1;
         eights &= values[i] == 8;
+        weights &= values[i] == 1.5;
         mixed &= values[i] == (i % 8 ? 1 : 8);
     }
     if (ones) return indices ? "indexed1" : "1";
     if (eights) return indices ? "indexed8" : "8";
+    if (indices && weights) return "indexed1.5";
     if (!indices && mixed) return "mixed";
     fail("wrong diagonal values");
 }

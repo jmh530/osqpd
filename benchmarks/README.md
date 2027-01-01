@@ -72,13 +72,22 @@ These checks stay active in optimized builds.
   The **-expanded** variants make the same changes by supplying all 64
   values of the selected matrix. Both drivers prepare the arrays before
   timing starts. The indexed path includes position validation in D.
+- **matrix-both-separate** and **matrix-both-combined** change those
+  eight diagonal positions in both matrices. Each operation alternates
+  between the identity matrices and values of 1.5 in P and 8 in A at
+  the selected positions. The separate path updates P and then A. The
+  combined path sends both sets of changes in one call to
+  `osqp_update_data_mat`. One timed operation covers both matrices in
+  either case.
 
 The matrix workloads keep the cost at -0.25 and bounds at [0, 1]. Both
 drivers restore the identity matrices after warm-up and check the final
 solution outside the timer. With P = 8I each variable has optimum 1/32
 and zero dual value. With A = 8I the upper bound is active at 1/8 and
-the dual value is 1/64. For indexed and expanded updates, these results
-apply to the eight changed entries. The other 56 must retain a primal
+the dual value is 1/64. When both matrices change, the active bound
+still gives 1/8 but the dual value falls to 1/128. This checks that the
+update to P took effect as well. For indexed and expanded updates, these
+results apply to the eight changed entries. The other 56 must retain a primal
 value of 1/4 and a zero dual value. The final solution alone cannot tell
 which update method the driver used.
 
@@ -92,11 +101,13 @@ python3 benchmarks/run.py dmd --check-matrices --reps 100
 This check links [a tracing function](trace_matrices.c) into temporary
 copies of both drivers. It checks every call to `osqp_update_data_mat`
 during warm-up, the identity reset and the update loop. It verifies all
-eight workloads, including the counts, positions and values for each
+ten workloads, including the counts, positions and values for each
 matrix. Omitted matrices must have null pointers and a zero count.
 Before warm-up, the D driver tries indexed updates to P and A with
 both null slices and zero-length slices of existing arrays. Each must
-succeed without calling `osqp_update_data_mat`.
+succeed without calling `osqp_update_data_mat` when both matrices are
+unchanged. The combined workload also skips each matrix in turn to
+check that an empty slice with a non-null pointer is passed to C as null.
 The check reports no timings. Normal timing and allocation runs use
 drivers built without tracing.
 
@@ -185,6 +196,20 @@ The D medians differed by about 1% or less. OSQP still rescales the
 problem and refactors the system. Indexed updates let callers supply
 only the changed values and their positions. These timings exclude any
 work the caller would do to assemble a full array.
+
+### Updating selected entries of both matrices
+
+This run changes eight entries in each matrix per operation. The separate
+calls require two refactorizations. The combined call requires one.
+
+| Operation | C alongside LDC | LDC 1.43.0 | C alongside DMD | DMD 2.114.0 |
+| --- | ---: | ---: | ---: | ---: |
+| Two indexed calls | 28.673 | 30.591 | 32.155 | 32.213 |
+| One combined indexed call | 13.665 | 15.458 | 14.516 | 14.753 |
+
+Combining the updates reduced median update time by 49% with LDC and
+54% with DMD on this problem. The solve runs outside the timer, so these
+percentages describe the update alone.
 
 ### Allocations
 

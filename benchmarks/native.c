@@ -27,6 +27,7 @@ static double now(void) {
 enum { n = 64, stride = 8 };
 static OSQPCscMatrix I;
 static OSQPInt offsets[n + 1], positions[n / stride];
+static OSQPFloat weights[n / stride];
 static OSQPFloat ones[n], eights[n], mixed[n], cost[2][n], lower[n], upper[2][n];
 static OSQPSettings settings;
 
@@ -56,19 +57,25 @@ int main(int argc, char **argv) {
     const size_t prefix = strlen("matrix-p");
     int change_p = !strncmp(argv[1], "matrix-p", prefix);
     int change_a = !strncmp(argv[1], "matrix-a", prefix);
+    int separate = !strcmp(argv[1], "matrix-both-separate");
+    int both = separate || !strcmp(argv[1], "matrix-both-combined");
+    int matrix = change_p || change_a || both;
     const char *suffix = change_p || change_a ? argv[1] + prefix : "";
     int paired = !strcmp(suffix, "-paired");
     int indexed = !strcmp(suffix, "-indexed");
     int expanded = !strcmp(suffix, "-expanded");
     CHECK(!*suffix || paired || indexed || expanded);
     int reps = atoi(argv[2]);
-    CHECK((create || tune || update || run || change_p || change_a) && reps > 0 && !(reps % 2));
+    CHECK((create || tune || update || run || matrix) && reps > 0 && !(reps % 2));
     for (int i = 0; i < n; ++i) {
         offsets[i] = i;
         ones[i] = upper[0][i] = 1;
         eights[i] = 8;
         mixed[i] = i % stride ? 1 : 8;
-        if (!(i % stride)) positions[i / stride] = i;
+        if (!(i % stride)) {
+            positions[i / stride] = i;
+            weights[i / stride] = 1.5;
+        }
         upper[1][i] = .75;
         cost[0][i] = -.25;
         cost[1][i] = -2;
@@ -92,7 +99,7 @@ int main(int argc, char **argv) {
         if (pass && tune) CHECK(!osqp_update_settings(solver, &settings));
         if (pass && update && !run)
             CHECK(!osqp_update_data_vec(solver, cost[0], lower, upper[0]));
-        if (pass && (change_p || change_a))
+        if (pass && matrix)
             CHECK(!osqp_update_data_mat(solver, ones, NULL, n, ones, NULL, n));
 #ifdef COUNT_NATIVE
         start = osqpd_counts();
@@ -105,6 +112,18 @@ int main(int argc, char **argv) {
             }
             if (tune) {
                 CHECK(!osqp_update_settings(solver, i % 2 ? &limited : &settings));
+                continue;
+            }
+            if (both) {
+                const OSQPFloat *p = i % 2 ? weights : ones;
+                const OSQPFloat *a = i % 2 ? eights : ones;
+                const OSQPInt length = n / stride;
+                if (separate) {
+                    CHECK(!osqp_update_data_mat(solver, p, positions, length, NULL, NULL, 0));
+                    CHECK(!osqp_update_data_mat(solver, NULL, NULL, 0, a, positions, length));
+                } else {
+                    CHECK(!osqp_update_data_mat(solver, p, positions, length, a, positions, length));
+                }
                 continue;
             }
             if (change_p || change_a) {
@@ -138,7 +157,8 @@ int main(int argc, char **argv) {
             CHECK(solver->info->status_val == OSQP_MAX_ITER_REACHED);
             CHECK(!osqp_update_settings(solver, &settings));
         }
-        if (change_p) solve(solver, .25 / 8, 0, indexed || expanded);
+        if (both) solve(solver, 1.0 / 8, (.25 - 1.5 / 8) / 8, 1);
+        else if (change_p) solve(solver, .25 / 8, 0, indexed || expanded);
         else if (change_a) solve(solver, 1.0 / 8, (.25 - 1.0 / 8) / 8, indexed || expanded);
         else solve(solver, update ? .75 : .25, update ? 1.25 : 0, 0);
     }

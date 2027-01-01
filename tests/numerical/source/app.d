@@ -146,6 +146,29 @@ private void checkFamily(size_t n, ref Random random, bool scale) @safe
     verify(initial, first.info, first.x, first.y);
 }
 
+private struct Entries
+{
+    double[] values;
+    Index[] positions;
+}
+
+// Keep an independent full array for the fresh setup.
+private Entries selectEntries(ref CscView matrix, scope const(double)[] replacement,
+    ref Random random) @safe
+{
+    auto current = matrix.values.dup;
+    Entries selected;
+    foreach (j, ref value; current)
+    {
+        if (uniform(0, 3, random)) continue;
+        selected.positions ~= cast(Index) j;
+        value = replacement[j];
+        selected.values ~= value;
+    }
+    matrix.values = current;
+    return selected;
+}
+
 // Compare each update with a fresh setup using the latest values of both
 // matrices. In particular, an A update must retain the most recent P.
 private void checkMatrixUpdates(bool scale) @safe
@@ -155,37 +178,26 @@ private void checkMatrixUpdates(bool scale) @safe
     auto settings = accurate();
     if (!scale) settings.scaling = 0;
     auto solver = Solver(p, settings);
-    foreach (i; 0 .. 40)
+    foreach (i; 0 .. 50)
     {
         auto next = generate(17, random).problem;
-        if (i % 4 >= 2)
+        if (i % 5 == 4)
         {
-            // Keep an independent full array for the fresh setup. Exercise
-            // noncontiguous positions in different columns on each update.
-            const changeP = i % 2 == 0;
-            auto current = changeP ? p.P.values.dup : p.A.values.dup;
-            auto replacement = changeP ? next.P.values : next.A.values;
-            Index[] positions;
-            double[] values;
-            foreach (j, ref value; current)
-            {
-                if (uniform(0, 3, random)) continue;
-                positions ~= cast(Index) j;
-                value = replacement[j];
-                values ~= value;
-            }
-            if (changeP)
-            {
-                p.P.values = current;
-                solver.updateP(values, positions);
-            }
-            else
-            {
-                p.A.values = current;
-                solver.updateA(values, positions);
-            }
+            auto px = selectEntries(p.P, next.P.values, random);
+            auto ax = selectEntries(p.A, next.A.values, random);
+            solver.updateMatrices(px.values, px.positions, ax.values, ax.positions);
         }
-        else if (i % 2)
+        else if (i % 5 == 3)
+        {
+            auto ax = selectEntries(p.A, next.A.values, random);
+            solver.updateA(ax.values, ax.positions);
+        }
+        else if (i % 5 == 2)
+        {
+            auto px = selectEntries(p.P, next.P.values, random);
+            solver.updateP(px.values, px.positions);
+        }
+        else if (i % 5 == 1)
         {
             p.A = next.A;
             solver.updateA(p.A.values);
@@ -287,7 +299,7 @@ void main() @safe
     checkFamily(4096, random, true);
     checkMatrixUpdates(false);
     checkMatrixUpdates(true);
-    writeln("40 full and 40 indexed matrix updates matched fresh setups");
+    writeln("40 full, 40 single indexed and 20 combined indexed updates matched fresh setups");
     checkConditioning();
     checkCertificates();
     writeln("99 known optima, conditioning and certificate checks passed");

@@ -67,7 +67,7 @@ def build(tmp, dc, count, trace=False):
 
 def check_matrices(native, driver, reps):
     """Verify each (P, A) call, including the warm-up and the identity reset."""
-    for workload, pair in {
+    sequences = {
         "matrix-p": ("1,-", "8,-"),
         "matrix-a": ("-,1", "-,8"),
         "matrix-p-paired": ("1,1", "8,1"),
@@ -76,9 +76,15 @@ def check_matrices(native, driver, reps):
         "matrix-a-indexed": ("-,indexed1", "-,indexed8"),
         "matrix-p-expanded": ("1,-", "mixed,-"),
         "matrix-a-expanded": ("-,1", "-,mixed"),
-    }.items():
-        expected = pair * 25 + ("1,1",) + pair * (reps // 2)
+        "matrix-both-separate": ("indexed1,-", "-,indexed1", "indexed1.5,-", "-,indexed8"),
+        "matrix-both-combined": ("indexed1,indexed1", "indexed1.5,indexed8"),
+    }
+    for workload, pair in sequences.items():
         for cmd in ([native, workload, str(reps)], [driver, workload, str(reps), "D"]):
+            expected = pair * 25 + ("1,1",) + pair * (reps // 2)
+            if cmd[0] == driver and workload == "matrix-both-combined":
+                # Before warm-up, skip each matrix using non-null empty slices.
+                expected = ("indexed1,-", "-,indexed1") + expected
             result = subprocess.run(cmd, capture_output=True, text=True)
             if result.returncode:
                 raise RuntimeError(f"{cmd} failed: {result.stderr[-1000:]}")
@@ -86,12 +92,12 @@ def check_matrices(native, driver, reps):
             for i, (want, got) in enumerate(zip_longest(expected, calls), 1):
                 if got != want:
                     raise ValueError(f"{cmd[0].name} {workload} call {i}: expected {want}, got {got}")
-    print("Verified all eight matrix update sequences in C and D.")
+    print(f"Verified all {len(sequences)} matrix update sequences in C and D.")
 
 
 def measure(args, native, driver):
     print("workload,implementation,ns_per_op,gc_bytes_per_op,native_calls_per_op,native_bytes_per_op")
-    for stage in ("setup", "settings", "update", "solve", "batch", "matrix-p", "matrix-a"):
+    for stage in ("setup", "settings", "update", "solve", "batch", "matrix-p", "matrix-a", "matrix-both"):
         modes = ["C", "into"] if stage in ("solve", "batch") else ["C", "D"]
         if "into" in modes:
             modes.append("owned")
@@ -100,6 +106,8 @@ def measure(args, native, driver):
             workloads.append(stage + "-combined")
         elif stage in ("matrix-p", "matrix-a"):
             workloads.extend(stage + suffix for suffix in ("-paired", "-indexed", "-expanded"))
+        elif stage == "matrix-both":
+            workloads = ["matrix-both-separate", "matrix-both-combined"]
         samples = {(workload, mode): [] for workload in workloads for mode in modes}
         for trial in range(args.trials):
             # Alternate the order of both the implementations and the update paths.
