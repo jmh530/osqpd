@@ -106,6 +106,8 @@ private void verify(scope const Fixture expected, SolveInfo info,
     enforce(info.primalResidual < 1e-6 && info.dualResidual < 1e-6,
         "Unexpected residual");
     enforce(abs(info.objective - expected.objective) < 1e-6 * n, "Objective mismatch");
+    enforce(abs(info.dualObjective - expected.objective) < 1e-6 * n, "Dual objective mismatch");
+    enforce(abs(info.dualityGap) < 1e-6 * n, "Unexpected duality gap");
     foreach (i; 0 .. n)
         if (!(abs(x[i] - expected.primal[i]) < 1e-6 &&
               abs(y[i] - expected.dual[i]) < 1e-6))

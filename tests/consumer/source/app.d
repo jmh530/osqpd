@@ -4,10 +4,12 @@ import osqpd;
 import osqpd.raw : OSQPInt, OSQP_SOLVED;
 import std.algorithm.mutation : move;
 import std.exception : assertThrown;
-import std.math : abs;
+import std.math : abs, isNaN;
 
 static assert(is(Index == OSQPInt));
 static assert(SolveStatus.solved == cast(Index) OSQP_SOLVED);
+static assert(is(typeof(SolveInfo.rhoUpdates) == Index));
+static assert(SolveInfo.supportsTiming == Settings.supportsTimeLimit);
 
 // Explicit delegate types select the original two-slice overloads.
 private alias Values = const(double)[];
@@ -48,6 +50,12 @@ private void batch(ref Solver solver) @safe nothrow @nogc
     status = solver.trySolveInto(x[], y[], info);
     assert(status.ok && info.status == SolveStatus.solved);
     assert(abs(info.objective - 1.5) < 1e-6);
+    assert(abs(info.dualObjective - 1.5) < 1e-6 && abs(info.dualityGap) < 1e-6);
+    assert(info.rhoUpdates >= 0 && info.rhoEstimate > 0);
+    static if (SolveInfo.supportsTiming)
+        assert(info.runTime >= info.solveTime && info.updateTime >= 0);
+    else
+        assert(isNaN(info.runTime) && isNaN(info.solveTime) && isNaN(info.updateTime));
     assert(abs(x[0] - .5) < 1e-6 && abs(x[1] - .5) < 1e-6);
 
     double[3] lower = [1, 0, 0], upper = [1, .8, .8];
@@ -181,7 +189,11 @@ void main() @safe
         assertThrown!OsqpException(b.solve());
     }
     assert(first.status == SolveStatus.solved && abs(first.objective - 1.88) < 1e-6);
+    assert(abs(first.dualObjective - 1.88) < 1e-6 && abs(first.dualityGap) < 1e-6);
+    static if (SolveInfo.supportsTiming)
+        assert(first.runTime >= first.setupTime && first.polishTime == 0);
     assert(abs(first.x[0] - .3) < 1e-6 && abs(first.x[1] - .7) < 1e-6);
     assert(last.status == SolveStatus.primalInfeasible);
+    assert(isNaN(last.dualObjective) && isNaN(last.dualityGap));
     assert(last.primalCertificate.length == 3 && abs(last.primalCertificate[0]) > .9);
 }
