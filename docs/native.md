@@ -80,8 +80,9 @@ directly with both compilers. Other compiler releases, 32-bit processes,
 macOS, GPU backends and custom memory or printing hooks remain unverified.
 
 Neither compiler exposes the empty `OSQP_ENABLE_PROFILING` macro through
-ImportC. `Settings.supportsTimeLimit` reads the standard CMake-generated
-`#define OSQP_ENABLE_PROFILING` line at compile time. The C probe checks
+ImportC. `Settings.supportsTimeLimit` and `SolveInfo.supportsTiming` share
+a compile-time check for the standard CMake-generated
+`#define OSQP_ENABLE_PROFILING` line. The C probe checks
 the macro independently. DUB supplies the header directory for both imports.
 For direct compiler invocations pass both `-I` and `-J` with the same
 OSQP header directory. Rebuild after any configuration change.
@@ -189,6 +190,15 @@ and [solution storage](https://github.com/osqp/osqp/blob/v1.0.0/src/auxil.c).
   changing problem data, iterates or the factorization. Polishing status
   is exposed only when polishing was enabled and OSQP reported `solved`.
   This avoids carrying a previous result forward after disabling polishing.
+- OSQP 1.0.0 [checks the clock](https://github.com/osqp/osqp/blob/v1.0.0/src/osqp_api.c#L740-L765)
+  after advancing the iterates. If the previous step checked termination,
+  OSQP [skips the final diagnostic update](https://github.com/osqp/osqp/blob/v1.0.0/src/osqp_api.c#L906-L970)
+  and reuses the previous residuals and product `P x`. The reported count
+  is then a positive multiple of the native check interval. For a timeout
+  at that boundary the wrapper [withholds the affected diagnostics](results.md#compare-the-objectives-and-inspect-rho).
+  The final relaxed test can replace the timeout with an inaccurate status.
+  If that happens before the iteration budget is exhausted, the same
+  safeguard applies. A regular iteration limit keeps its diagnostics.
 - A nonzero solve return code closes the owner. Adaptive rho updates can
   fail midway through refactorization. OSQP 1.0.0 returns the same code
   for an interrupt, which can exit before refreshing solution storage.

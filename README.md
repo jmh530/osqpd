@@ -106,6 +106,7 @@ follows that example through conflicting bounds, recovery and matrix updates.
 | Update a matrix or choose a starting point | [Reusing a solver](docs/reuse.md) |
 | Adjust tolerances or limits between solves | [Runtime settings](docs/reuse.md#change-settings-between-solves) (development version) |
 | Check convergence, diagnose infeasibility or handle exceptions | [Results and errors](docs/results.md) |
+| Inspect the duality gap, rho updates or native timings | [Solve diagnostics](docs/results.md#compare-the-objectives-and-inspect-rho) (development version) |
 | Supply output buffers or avoid D GC allocation | [Storage and allocation](docs/storage.md) · [Stack-buffer example](example/buffers/source/app.d) |
 | Compare the D and C interfaces | [Benchmarks](benchmarks/README.md) |
 | Use OSQP directly with `import osqpd.raw;` | [Native interface](docs/native.md) · [OSQP C API](https://osqp.org/docs/interfaces/C.html) |
